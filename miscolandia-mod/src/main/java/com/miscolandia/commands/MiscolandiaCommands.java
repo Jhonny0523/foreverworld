@@ -18,8 +18,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -167,9 +170,46 @@ public class MiscolandiaCommands {
 		d.register(Commands.literal("estudio").executes(ctx -> { cmdOffering(ctx.getSource(), "razon"); return 1; }));
 
 		d.register(Commands.literal("evento")
-			.executes(ctx -> { cmdEvento(ctx.getSource(), ""); return 1; })
-			.then(Commands.argument("args", StringArgument.greedyString())
-				.executes(ctx -> { cmdEvento(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+			.executes(ctx -> { reply(ctx.getSource(), "Eventos", ChatFormatting.GOLD, events.statusText()); return 1; })
+			.then(Commands.literal("lista")
+				.executes(ctx -> { cmdEventoLista(ctx.getSource(), "todos"); return 1; })
+				.then(Commands.argument("categoria", StringArgument.word())
+					.suggests(suggestWords(List.of("todos", "era1", "era2", "combate", "cosmos", "mundo", "festivos")))
+					.executes(ctx -> { cmdEventoLista(ctx.getSource(), StringArgument.getString(ctx, "categoria")); return 1; })))
+			.then(Commands.literal("lanzar")
+				.then(Commands.argument("id", StringArgument.word())
+					.suggests(suggestWords(EventEngine.allIds()))
+					.executes(ctx -> {
+						if (!isFounderOrConsole(ctx.getSource())) return 0;
+						reply(ctx.getSource(), "Eventos", ChatFormatting.GOLD, events.startEventById(StringArgument.getString(ctx, "id")));
+						return 1;
+					})))
+			.then(Commands.literal("aleatorio")
+				.executes(ctx -> {
+					if (!isFounderOrConsole(ctx.getSource())) return 0;
+					reply(ctx.getSource(), "Eventos", ChatFormatting.GOLD, events.startRandomEvent());
+					return 1;
+				}))
+			.then(Commands.literal("detener")
+				.executes(ctx -> {
+					if (!isFounderOrConsole(ctx.getSource())) return 0;
+					boolean stopped = events.stopActiveEvent(true);
+					reply(ctx.getSource(), "Eventos", ChatFormatting.YELLOW, stopped ? "Evento detenido y entidades limpiadas." : "No había evento activo.");
+					return 1;
+				}))
+			.then(Commands.literal("on")
+				.executes(ctx -> { cmdEventoToggle(ctx.getSource(), true); return 1; }))
+			.then(Commands.literal("off")
+				.executes(ctx -> { cmdEventoToggle(ctx.getSource(), false); return 1; }))
+			.then(Commands.literal("config")
+				.then(Commands.argument("args", StringArgument.greedyString())
+					.executes(ctx -> { cmdEventoConfig(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; }))));
+
+		d.register(Commands.literal("temporada")
+			.executes(ctx -> { cmdTemporada(ctx.getSource(), ""); return 1; })
+			.then(Commands.argument("modo", StringArgument.word())
+				.suggests(suggestWords(List.of("diciembre", "navidad", "velitas", "halloween", "amor_amistad", "off")))
+				.executes(ctx -> { cmdTemporada(ctx.getSource(), StringArgument.getString(ctx, "modo")); return 1; })));
 
 		d.register(Commands.literal("novedades")
 			.executes(ctx -> { cmdNovedades(ctx.getSource(), ""); return 1; })
@@ -227,6 +267,7 @@ public class MiscolandiaCommands {
 			case "ofrenda" -> { cmdOffering(src, "fe"); yield true; }
 			case "estudio" -> { cmdOffering(src, "razon"); yield true; }
 			case "evento", "eventos" -> { cmdEvento(src, arg); yield true; }
+			case "temporada" -> { cmdTemporada(src, arg); yield true; }
 			case "novedades", "patchnotes" -> { cmdNovedades(src, arg); yield true; }
 			case "certificado" -> { cmdCertificado(src, arg); yield true; }
 			case "papel" -> { cmdPapel(src, arg); yield true; }
@@ -577,15 +618,12 @@ public class MiscolandiaCommands {
 		}
 		String sub = p[0].toLowerCase();
 		if (sub.equals("lista")) {
-			String list = String.join(", ", EventEngine.CATALOG.stream().map(e -> e.id() + " (Era " + e.minEra() + ")").toList());
-			reply(src, "Eventos", ChatFormatting.AQUA, list);
+			cmdEventoLista(src, p.length >= 2 ? p[1] : "todos");
 			return;
 		}
 		if (!isFounderOrConsole(src)) return;
 		if (sub.equals("on") || sub.equals("off")) {
-			cfg.eventsEnabled = sub.equals("on");
-			cfg.save();
-			TextUtil.broadcastBadge(src.getServer(), "Eventos", ChatFormatting.GOLD, "Eventos espontáneos: " + (cfg.eventsEnabled ? "ACTIVOS" : "PAUSADOS"), ChatFormatting.WHITE);
+			cmdEventoToggle(src, sub.equals("on"));
 			return;
 		}
 		if (sub.equals("detener") || sub.equals("stop") || sub.equals("fin")) {
@@ -593,18 +631,129 @@ public class MiscolandiaCommands {
 			reply(src, "Eventos", ChatFormatting.YELLOW, stopped ? "Evento detenido y entidades limpiadas." : "No había evento activo.");
 			return;
 		}
+		if (sub.equals("aleatorio") || sub.equals("random")) {
+			reply(src, "Eventos", ChatFormatting.GOLD, events.startRandomEvent());
+			return;
+		}
+		if (sub.equals("config")) {
+			cmdEventoConfig(src, p.length >= 2 ? raw.trim().substring(6).trim() : "");
+			return;
+		}
 		String targetId = sub.equals("lanzar") && p.length >= 2 ? p[1] : sub;
 		reply(src, "Eventos", ChatFormatting.GOLD, events.startEventById(targetId));
+	}
+
+	private void cmdEventoToggle(CommandSourceStack src, boolean enabled) {
+		if (!isFounderOrConsole(src)) return;
+		cfg.eventsEnabled = enabled;
+		cfg.save();
+		TextUtil.broadcastBadge(src.getServer(), "Eventos", ChatFormatting.GOLD,
+			"Eventos espontáneos: " + (cfg.eventsEnabled ? "ACTIVOS" : "PAUSADOS"), ChatFormatting.WHITE);
+	}
+
+	private void cmdEventoConfig(CommandSourceStack src, String args) {
+		if (!isFounderOrConsole(src)) return;
+		String[] p = args == null || args.trim().isBlank() ? new String[0] : args.trim().split("\\s+");
+		if (p.length == 0) {
+			reply(src, "Eventos", ChatFormatting.YELLOW, "Uso: /evento config <prob_pct> [franja_min] [pausa_min]");
+			return;
+		}
+		int prob = parseMinutes(p[0], cfg.eventChancePct, 0, 100);
+		int slot = p.length >= 2 ? parseMinutes(p[1], cfg.eventSlotMinutes, 5, 240) : -1;
+		int gap = p.length >= 3 ? parseMinutes(p[2], cfg.eventMinGapMinutes, 5, 360) : -1;
+		events.updateScheduleConfig(prob, slot, gap);
+		reply(src, "Eventos", ChatFormatting.GREEN,
+			"Configurado: prob=" + cfg.eventChancePct + "% · franja=" + cfg.eventSlotMinutes + "m · pausa=" + cfg.eventMinGapMinutes + "m.");
+	}
+
+	private void cmdEventoLista(CommandSourceStack src, String filterRaw) {
+		String filter = filterRaw == null || filterRaw.isBlank() ? "todos" : filterRaw.toLowerCase();
+		List<EventEngine.EventDef> list = EventEngine.byCategory(filter);
+		if (list.isEmpty()) {
+			reply(src, "Eventos", ChatFormatting.YELLOW, "Categorías: todos | era1 | era2 | combate | cosmos | mundo | festivos");
+			return;
+		}
+		reply(src, "Catálogo (" + filter + ")", ChatFormatting.GOLD,
+			list.size() + " evento(s) · Usa /evento lista <era1|era2|combate|cosmos|mundo|festivos>");
+
+		ServerPlayer sp = src.getPlayer();
+		boolean canLaunch = sp != null && cfg.isFounder(sp.getGameProfile().name());
+		if (sp == null || !canLaunch) {
+			for (String cat : List.of("combate", "cosmos", "mundo", "festivos")) {
+				List<EventEngine.EventDef> subList = list.stream().filter(e -> e.category().equals(cat)).toList();
+				if (subList.isEmpty()) continue;
+				String joined = String.join(", ", subList.stream()
+					.map(e -> e.id() + ("manual".equals(e.phase()) ? "[M]" : "[E" + e.minEra() + "]"))
+					.toList());
+				reply(src, cat.toUpperCase() + " (" + subList.size() + ")", ChatFormatting.AQUA, joined);
+			}
+			return;
+		}
+
+		for (String cat : List.of("combate", "cosmos", "mundo", "festivos")) {
+			List<EventEngine.EventDef> subList = list.stream().filter(e -> e.category().equals(cat)).toList();
+			if (subList.isEmpty()) continue;
+			MutableComponent line = Component.empty()
+				.append(TextUtil.badge(cat.toUpperCase() + " (" + subList.size() + ")", ChatFormatting.AQUA));
+			int inLine = 0;
+			for (EventEngine.EventDef e : subList) {
+				if (inLine > 0) line.append(Component.literal(" "));
+				String tag = "manual".equals(e.phase()) ? "M" : "E" + e.minEra();
+				line.append(TextUtil.clickableButton("▶ " + e.id() + "(" + tag + ")", e.textColor(),
+					"/evento lanzar " + e.id(),
+					e.name() + " · " + e.durationMin() + "m · Clic para lanzar"));
+				inLine++;
+				if (inLine >= 4) {
+					sp.sendSystemMessage(line);
+					line = Component.empty().append(TextUtil.badge("·", ChatFormatting.DARK_GRAY));
+					inLine = 0;
+				}
+			}
+			if (inLine > 0) sp.sendSystemMessage(line);
+		}
+	}
+
+	private void cmdTemporada(CommandSourceStack src, String rawMode) {
+		String m = rawMode == null ? "" : rawMode.trim().toLowerCase();
+		if (m.isBlank()) {
+			String cur = (!cfg.holidayAtmosphereEnabled || cfg.activeSeason == null || "off".equalsIgnoreCase(cfg.activeSeason))
+				? "OFF (desactivada)"
+				: cfg.activeSeason.toUpperCase();
+			reply(src, "Temporada", ChatFormatting.GOLD,
+				"Estado actual: " + cur + " · Modos: /temporada <diciembre|navidad|velitas|halloween|amor_amistad|off>");
+			return;
+		}
+		if (!isFounderOrConsole(src)) return;
+		if (!Set.of("diciembre", "navidad", "velitas", "halloween", "amor_amistad", "off").contains(m)) {
+			reply(src, "Temporada", ChatFormatting.YELLOW, "Modo inválido. Usa: diciembre | navidad | velitas | halloween | amor_amistad | off");
+			return;
+		}
+		cfg.activeSeason = m;
+		cfg.holidayAtmosphereEnabled = !"off".equals(m);
+		cfg.save();
+
+		if ("off".equals(m)) {
+			TextUtil.broadcastBadge(src.getServer(), "Temporada", ChatFormatting.GRAY, "Ambiente estacional desactivado.", ChatFormatting.WHITE);
+			return;
+		}
+		if ("diciembre".equals(m) || "navidad".equals(m)) {
+			TextUtil.broadcastTitle(src.getServer(), "✦ ¡LLEGÓ DICIEMBRE A MISCOLANDIA! ✦", ChatFormatting.GOLD,
+				"Nieve suave y espíritu navideño activados", ChatFormatting.AQUA, 15, 80, 20);
+			TextUtil.playSoundAll(src.getServer(), "minecraft:block.note_block.bell", 0.9f, 1.25f);
+			TextUtil.spawnCelebrationFireworks(src.getServer(), 3, new int[]{0xE53935, 0x2E7D32, 0xFFD700, 0xFFFFFF});
+		}
+		TextUtil.broadcastBadge(src.getServer(), "Temporada", ChatFormatting.GOLD,
+			"Ambiente estacional activado: " + m.toUpperCase() + ".", ChatFormatting.WHITE);
 	}
 
 	private void cmdNovedades(CommandSourceStack src, String arg) {
 		if ("show".equalsIgnoreCase(arg) || "mostrar".equalsIgnoreCase(arg)) {
 			if (!isFounderOrConsole(src)) return;
 			slides.startSlides(SlidePresenter.PATCH_NOTES_V3);
-			reply(src, "Novedades", ChatFormatting.GOLD, "Iniciando presentación v3.1 (6 pantallas) en el servidor.");
+			reply(src, "Novedades", ChatFormatting.GOLD, "Iniciando presentación v3.2 (6 pantallas) en el servidor.");
 			return;
 		}
-		reply(src, "Novedades", ChatFormatting.GOLD, "Miscolandia v3.1 (Fabric 26.4 Oficial): Aduana equilibrada, 12 Eventos cinematográficos, Economía (/saldo /precio /contrato) y Santuarios (/fe /altar /academia /bendicion).");
+		reply(src, "Novedades", ChatFormatting.GOLD, "Miscolandia v3.2 (Fabric 26.4 Oficial): Aduana equilibrada, 48 Eventos (28 Era 1 + 10 Era 2 + 10 festivos manuales), /temporada, Economía y Santuarios.");
 		reply(src, "Presentar", ChatFormatting.AQUA, "Fundadores: usa /novedades show o !novedades show para lanzarlo en pantalla.");
 	}
 
@@ -764,7 +913,7 @@ public class MiscolandiaCommands {
 	}
 
 	private void cmdAyuda(CommandSourceStack src) {
-		reply(src, "Miscolandia Fabric", ChatFormatting.AQUA, "Comandos (/ o !): ranking, hitos, obras, saldo, precio, cambio, contrato, pagar, fe, altar, academia, bendicion, duelo, trato, permiso, mod, anuncios, cronica, portal, estacion, gps, ofrenda, estudio, fiesta, evento, novedades, certificado, papel.");
+		reply(src, "Miscolandia Fabric", ChatFormatting.AQUA, "Comandos (/ o !): ranking, hitos, obras, saldo, precio, cambio, contrato, pagar, fe, altar, academia, bendicion, duelo, trato, permiso, mod, anuncios, cronica, portal, estacion, gps, ofrenda, estudio, fiesta, evento, temporada, novedades, certificado, papel.");
 		reply(src, "NPCs IA (si bot activo)", ChatFormatting.GOLD, "Habla en chat: Juez, Fiscal, Arquitecto, Banquero, Archivista, Cartógrafo, Consejero/Filósofo/Guía/Sacerdote, Pregonero.");
 	}
 
@@ -774,6 +923,16 @@ public class MiscolandiaCommands {
 		if (cfg.isFounder(sp.getGameProfile().name())) return true;
 		reply(src, "Permiso", ChatFormatting.RED, "Solo los fundadores (MythStorm / Scadrial0523) o consola pueden usar esto.");
 		return false;
+	}
+
+	private static com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> suggestWords(List<String> words) {
+		return SuggestionProviders.serverOnly((srv, ctx, b) -> {
+			String rem = b.getRemainingLowerCase();
+			for (String w : words) {
+				if (w.toLowerCase().startsWith(rem)) b.suggest(w);
+			}
+			return b.buildFuture();
+		});
 	}
 
 	private static int parseMinutes(String raw, int def, int min, int max) {

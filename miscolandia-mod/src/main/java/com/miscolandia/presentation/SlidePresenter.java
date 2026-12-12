@@ -26,14 +26,14 @@ public class SlidePresenter {
 	private record ScheduledSlide(long fireTick, Slide slide) {}
 
 	public static final List<Slide> PATCH_NOTES_V3 = List.of(
-		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod v3.1 en vivo",
-			"¡Bienvenidos a Minecraft 26.4 Oficial! Moderación equilibrada, 12 eventos cinematográficos, economía y santuarios nativos.",
+		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod v3.2 en vivo",
+			"¡Bienvenidos a Minecraft 26.4 Oficial! Moderación equilibrada, 48 eventos vanilla-safe, /temporada, economía y santuarios nativos.",
 			"✨ Patch Notes 1/6 · Fabric 26.4 + 100% Vanilla Safe", ChatFormatting.GOLD, ChatFormatting.AQUA, 90, "minecraft:entity.player.levelup", false),
 		new Slide(110, "ADUANA EQUILIBRADA", "Aviso 1/2 en ActionBar · Cero fricción",
 			"Quitar pasto ya es libre, los fundadores juntos colaboran sin trabas y tienes botones clicables para /trato 5 o /duelo 10.",
 			"🛡 Modo equilibrado (suave | equilibrado | estricto) · 2/6", ChatFormatting.GOLD, ChatFormatting.YELLOW, 90, "minecraft:block.note_block.chime", false),
-		new Slide(220, "12 EVENTOS CINEMATOGRÁFICOS", "Meteoros, Aurora 3D, Caravana y Jefes",
-			"Fragmentos Estelares recolectables, Aurora Boreal, Veta Resonante, Tormenta Arcana, Mercader ceremonial y Mini-Jefes sin drops.",
+		new Slide(220, "48 EVENTOS CINEMATOGRÁFICOS", "28 Era 1 + 10 Era 2 + 10 Festivos Manuales",
+			"Meteoros, Aurora 3D, Árbol de Navidad, Novena, Velitas, Caravana, Tesoros, Mini-Jefes sin drops y control total con /evento y /temporada.",
 			"⚡ Coreografía nativa 10 FPS · 3/6", ChatFormatting.LIGHT_PURPLE, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
 		new Slide(330, "ECONOMÍA VIVA IN-GAME", "/saldo · /precio · /cambio · /contrato",
 			"Consulta reservas, tasas DR↔CU en tiempo real, precios de catálogo, contratos de la web y pagos con campanada dorada.",

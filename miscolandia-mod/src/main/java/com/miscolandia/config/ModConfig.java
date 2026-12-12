@@ -34,7 +34,8 @@ public class ModConfig {
 	public String moderationMode = "equilibrado"; // suave | equilibrado | estricto
 	public boolean pvpGuardEnabled = true;
 	public boolean punishInfractionClear = false;
-	public boolean holidayAtmosphereEnabled = true;
+	public boolean holidayAtmosphereEnabled = false;
+	public String activeSeason = "off"; // off | diciembre | navidad | velitas | halloween | amor_amistad
 
 	public boolean eventsEnabled = true;
 	public int eventSlotMinutes = 30;
@@ -65,6 +66,8 @@ public class ModConfig {
 					cfg = loaded;
 					cfg.configFile = cfgFile;
 					cfg.stateDir = dataDir;
+					if (cfg.activeSeason == null || cfg.activeSeason.isBlank()) cfg.activeSeason = "off";
+					if ("off".equalsIgnoreCase(cfg.activeSeason)) cfg.holidayAtmosphereEnabled = false;
 				}
 			}
 			cfg.seedDefaultsFromWorkspace(gameDir);
@@ -201,6 +204,7 @@ public class ModConfig {
 		m.put("Aduana", enforcementEnabled ? ("Activa (modo " + moderationMode + ")") : "Pausada");
 		m.put("PvP", pvpGuardEnabled ? "Bloqueado sin /duelo" : "Libre");
 		m.put("Eventos", eventsEnabled ? ("Activos (" + eventChancePct + "% cada " + eventSlotMinutes + "m, pausa " + eventMinGapMinutes + "m)") : "Pausados");
+		m.put("Temporada", (!holidayAtmosphereEnabled || "off".equalsIgnoreCase(activeSeason)) ? "Desactivada (manual con /temporada)" : activeSeason.toUpperCase());
 		return m;
 	}
 }

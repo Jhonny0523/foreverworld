@@ -1,6 +1,7 @@
 package com.miscolandia.chat;
 
 import com.miscolandia.commands.MiscolandiaCommands;
+import com.miscolandia.config.ModConfig;
 import com.miscolandia.events.EventEngine;
 import com.miscolandia.supabase.SupabaseService;
 import com.miscolandia.util.TextUtil;
@@ -9,15 +10,19 @@ import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 
 import java.util.List;
 
 public class ChatBridge {
+	private final ModConfig cfg;
 	private final SupabaseService supa;
 	private final EventEngine events;
 	private final MiscolandiaCommands commands;
 
-	public ChatBridge(SupabaseService supa, EventEngine events, MiscolandiaCommands commands) {
+	public ChatBridge(ModConfig cfg, SupabaseService supa, EventEngine events, MiscolandiaCommands commands) {
+		this.cfg = cfg;
 		this.supa = supa;
 		this.events = events;
 		this.commands = commands;
@@ -52,6 +57,24 @@ public class ChatBridge {
 				TextUtil.sendBadge(p, "Mientras no estabas", ChatFormatting.AQUA,
 					String.join(" · ", hl.stream().map(h -> "[" + h.tag() + "] " + h.text()).toList()),
 					ChatFormatting.WHITE);
+			}
+
+			// Bienvenida temática SOLO cuando el administrador activó explícitamente una temporada
+			if (cfg.holidayAtmosphereEnabled && cfg.activeSeason != null && !"off".equalsIgnoreCase(cfg.activeSeason)) {
+				switch (cfg.activeSeason.toLowerCase()) {
+					case "diciembre", "navidad" -> {
+						TextUtil.sendTitle(p, "✦ ¡FELIZ DICIEMBRE EN MISCOLANDIA! ✦", ChatFormatting.GOLD,
+							"Nieve, farolitos y espíritu navideño activos", ChatFormatting.AQUA, 15, 75, 20);
+						p.level().playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.NOTE_BLOCK_BELL.value(), SoundSource.PLAYERS, 0.8f, 1.2f);
+					}
+					case "velitas" -> TextUtil.sendTitle(p, "🕯 ¡NOCHE DE LAS VELITAS! 🕯", ChatFormatting.YELLOW,
+						"Enciende un farolito y pide tu deseo en Miscolandia", ChatFormatting.GOLD, 15, 75, 20);
+					case "halloween" -> TextUtil.sendTitle(p, "🎃 ¡NOCHE DE HALLOWEEN! 🎃", ChatFormatting.GOLD,
+						"Cuidado con las sombras en el Forever Map", ChatFormatting.DARK_PURPLE, 15, 75, 20);
+					case "amor_amistad" -> TextUtil.sendTitle(p, "💛 ¡AMOR Y AMISTAD! 💛", ChatFormatting.LIGHT_PURPLE,
+						"Celebración especial en Miscolandia", ChatFormatting.GOLD, 15, 75, 20);
+					default -> {}
+				}
 			}
 		});
 

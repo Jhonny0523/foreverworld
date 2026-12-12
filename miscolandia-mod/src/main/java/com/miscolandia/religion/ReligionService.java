@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.miscolandia.config.ModConfig;
-import com.miscolandia.holidays.HolidayCalendar;
 import com.miscolandia.supabase.SupabaseService;
 import com.miscolandia.util.TextUtil;
 import net.minecraft.ChatFormatting;
@@ -86,22 +85,29 @@ public class ReligionService {
 			}
 		}
 
-		// 2) Ambiente estacional de festividades colombianas/internacionales
-		if (cfg.holidayAtmosphereEnabled && tickCount % 120 == 0) {
-			List<HolidayCalendar.Holiday> act = HolidayCalendar.activeNow();
-			if (!act.isEmpty()) {
-				String hid = act.get(0).id();
-				for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-					if (!p.level().dimension().identifier().getPath().equals("overworld")) continue;
-					var particle = switch (hid) {
-						case "velitas" -> ParticleTypes.SMALL_FLAME;
-						case "navidad" -> ParticleTypes.SNOWFLAKE;
-						case "halloween" -> ParticleTypes.WITCH;
-						case "anio_nuevo" -> ParticleTypes.END_ROD;
-						case "tierra", "amor_amistad" -> ParticleTypes.CHERRY_LEAVES;
-						default -> ParticleTypes.HAPPY_VILLAGER;
-					};
-					p.level().sendParticles(particle, p.getX(), p.getY() + 2.4, p.getZ(), 5, 4.0, 1.0, 4.0, 0.01);
+		// 2) Ambiente estacional SOLO cuando el administrador lo enciende manualmente con /temporada
+		if (cfg.holidayAtmosphereEnabled && cfg.activeSeason != null && !"off".equalsIgnoreCase(cfg.activeSeason) && tickCount % 80 == 0) {
+			String season = cfg.activeSeason.toLowerCase();
+			for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+				if (!p.level().dimension().identifier().getPath().equals("overworld")) continue;
+				switch (season) {
+					case "diciembre", "navidad" -> {
+						p.level().sendParticles(ParticleTypes.SNOWFLAKE, p.getX(), p.getY() + 3.2, p.getZ(), 8, 5.0, 2.0, 5.0, 0.01);
+						p.level().sendParticles(ParticleTypes.END_ROD, p.getX(), p.getY() + 2.5, p.getZ(), 2, 3.5, 1.0, 3.5, 0.01);
+					}
+					case "velitas" -> {
+						p.level().sendParticles(ParticleTypes.SMALL_FLAME, p.getX(), p.getY() + 1.8, p.getZ(), 5, 4.0, 1.2, 4.0, 0.01);
+						p.level().sendParticles(ParticleTypes.END_ROD, p.getX(), p.getY() + 2.2, p.getZ(), 2, 3.5, 1.0, 3.5, 0.01);
+					}
+					case "halloween" -> {
+						p.level().sendParticles(ParticleTypes.WITCH, p.getX(), p.getY() + 2.0, p.getZ(), 5, 4.0, 1.2, 4.0, 0.02);
+						p.level().sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.getX(), p.getY() + 1.4, p.getZ(), 3, 3.5, 1.0, 3.5, 0.01);
+					}
+					case "amor_amistad" -> {
+						p.level().sendParticles(ParticleTypes.HEART, p.getX(), p.getY() + 2.2, p.getZ(), 3, 3.5, 1.0, 3.5, 0.02);
+						p.level().sendParticles(ParticleTypes.CHERRY_LEAVES, p.getX(), p.getY() + 3.0, p.getZ(), 8, 4.5, 1.5, 4.5, 0.02);
+					}
+					default -> p.level().sendParticles(ParticleTypes.HAPPY_VILLAGER, p.getX(), p.getY() + 2.4, p.getZ(), 5, 4.0, 1.0, 4.0, 0.01);
 				}
 			}
 		}

@@ -41,7 +41,7 @@ public class MiscolandiaMod implements ModInitializer {
 		this.religion = new ReligionService(config, supabase);
 		this.slides = new SlidePresenter();
 		this.commands = new MiscolandiaCommands(config, supabase, enforcer, events, economy, religion, slides);
-		this.chatBridge = new ChatBridge(supabase, events, commands);
+		this.chatBridge = new ChatBridge(config, supabase, events, commands);
 
 		enforcer.registerHooks();
 		events.registerHooks();
