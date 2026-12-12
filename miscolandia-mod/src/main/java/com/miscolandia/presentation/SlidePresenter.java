@@ -26,15 +26,15 @@ public class SlidePresenter {
 	private record ScheduledSlide(long fireTick, Slide slide) {}
 
 	public static final List<Slide> PATCH_NOTES_V3 = List.of(
-		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod v3.2 en vivo",
-			"¡Bienvenidos a Minecraft 26.4 Oficial! Moderación equilibrada, 48 eventos vanilla-safe, /temporada, economía y santuarios nativos.",
+		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod v3.3 en vivo",
+			"¡Bienvenidos a Minecraft 26.4 Oficial! 48 eventos 3D, música instrumental por Resource Pack, nieve real y Distant Horizons 256 chunks.",
 			"✨ Patch Notes 1/6 · Fabric 26.4 + 100% Vanilla Safe", ChatFormatting.GOLD, ChatFormatting.AQUA, 90, "minecraft:entity.player.levelup", false),
 		new Slide(110, "ADUANA EQUILIBRADA", "Aviso 1/2 en ActionBar · Cero fricción",
 			"Quitar pasto ya es libre, los fundadores juntos colaboran sin trabas y tienes botones clicables para /trato 5 o /duelo 10.",
 			"🛡 Modo equilibrado (suave | equilibrado | estricto) · 2/6", ChatFormatting.GOLD, ChatFormatting.YELLOW, 90, "minecraft:block.note_block.chime", false),
-		new Slide(220, "48 EVENTOS CINEMATOGRÁFICOS", "28 Era 1 + 10 Era 2 + 10 Festivos Manuales",
-			"Meteoros, Aurora 3D, Árbol de Navidad, Novena, Velitas, Caravana, Tesoros, Mini-Jefes sin drops y control total con /evento y /temporada.",
-			"⚡ Coreografía nativa 10 FPS · 3/6", ChatFormatting.LIGHT_PURPLE, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
+		new Slide(220, "48 EVENTOS 3D & MÚSICA", "Papá Noel volando, Nieve Real y Villancicos",
+			"Trineo 3D con regalos en paracaídas, árbol de Navidad 3D, farolitos, aurora 3D y música instrumental nativa (/musica, /temporada).",
+			"⚡ Coreografía 3D + Resource Pack Oficial · 3/6", ChatFormatting.LIGHT_PURPLE, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
 		new Slide(330, "ECONOMÍA VIVA IN-GAME", "/saldo · /precio · /cambio · /contrato",
 			"Consulta reservas, tasas DR↔CU en tiempo real, precios de catálogo, contratos de la web y pagos con campanada dorada.",
 			"💰 Banco & Encargos directos · 4/6", ChatFormatting.AQUA, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),

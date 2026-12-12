@@ -1214,7 +1214,7 @@ const FABRIC_MOD_COMMANDS = new Set([
   'precio', 'precios', 'cambio', 'contrato', 'contratos', 'pagar',
   'fe', 'religion', 'religión', 'altar', 'academia', 'bendicion', 'bendición',
   'cronica', 'crónica', 'portal', 'estacion', 'estación', 'gps',
-  'fiesta', 'festividad', 'ofrenda', 'estudio', 'evento', 'eventos', 'temporada',
+  'fiesta', 'festividad', 'ofrenda', 'estudio', 'evento', 'eventos', 'temporada', 'musica', 'música',
   'novedades', 'patchnotes', 'certificado', 'papel', 'colores'
 ]);
 

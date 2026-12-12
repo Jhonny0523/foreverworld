@@ -38,6 +38,7 @@ public class ModConfig {
 	public String activeSeason = "off"; // off | diciembre | navidad | velitas | halloween | amor_amistad
 
 	public boolean eventsEnabled = true;
+	public boolean eventMusicEnabled = true;
 	public int eventSlotMinutes = 30;
 	public int eventChancePct = 35;
 	public int eventMinGapMinutes = 40;
@@ -204,6 +205,7 @@ public class ModConfig {
 		m.put("Aduana", enforcementEnabled ? ("Activa (modo " + moderationMode + ")") : "Pausada");
 		m.put("PvP", pvpGuardEnabled ? "Bloqueado sin /duelo" : "Libre");
 		m.put("Eventos", eventsEnabled ? ("Activos (" + eventChancePct + "% cada " + eventSlotMinutes + "m, pausa " + eventMinGapMinutes + "m)") : "Pausados");
+		m.put("Música", eventMusicEnabled ? "Melodías 20 TPS activas" : "Silenciada");
 		m.put("Temporada", (!holidayAtmosphereEnabled || "off".equalsIgnoreCase(activeSeason)) ? "Desactivada (manual con /temporada)" : activeSeason.toUpperCase());
 		return m;
 	}

@@ -41,6 +41,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -80,13 +81,15 @@ public class EventEngine {
 		final ServerLevel level;
 		double x, y, z;
 		final double vx, vy, vz, targetY;
+		final UUID blockUuid;
 		int life = 0;
 
-		Meteor(ServerLevel level, double x, double y, double z, double vx, double vy, double vz, double targetY) {
+		Meteor(ServerLevel level, double x, double y, double z, double vx, double vy, double vz, double targetY, UUID blockUuid) {
 			this.level = level;
 			this.x = x; this.y = y; this.z = z;
 			this.vx = vx; this.vy = vy; this.vz = vz;
 			this.targetY = targetY;
+			this.blockUuid = blockUuid;
 		}
 	}
 
@@ -94,13 +97,15 @@ public class EventEngine {
 		final ServerLevel level;
 		final double x, y, z;
 		final UUID displayUuid;
+		final UUID crystalUuid;
 		final boolean treasureChest;
 		long expiresAt;
 
-		StarBeacon(ServerLevel level, double x, double y, double z, UUID displayUuid, boolean treasureChest, long expiresAt) {
+		StarBeacon(ServerLevel level, double x, double y, double z, UUID displayUuid, UUID crystalUuid, boolean treasureChest, long expiresAt) {
 			this.level = level;
 			this.x = x; this.y = y; this.z = z;
 			this.displayUuid = displayUuid;
+			this.crystalUuid = crystalUuid;
 			this.treasureChest = treasureChest;
 			this.expiresAt = expiresAt;
 		}
@@ -269,6 +274,10 @@ public class EventEngine {
 
 	private final ModConfig cfg;
 	private final SupabaseService supa;
+	private final SoundChoreographer soundChoreographer;
+	private final SnowfallBlanketManager snowManager;
+	private final SantaSleighShow santaSleigh = new SantaSleighShow();
+	private final SkySpectacleManager skySpectacle = new SkySpectacleManager();
 	private final Random rng = new Random();
 
 	private MinecraftServer server;
@@ -296,6 +305,16 @@ public class EventEngine {
 	public EventEngine(ModConfig cfg, SupabaseService supa) {
 		this.cfg = cfg;
 		this.supa = supa;
+		this.soundChoreographer = new SoundChoreographer(cfg);
+		this.snowManager = new SnowfallBlanketManager(cfg);
+	}
+
+	public SnowfallBlanketManager snowManager() {
+		return snowManager;
+	}
+
+	public SoundChoreographer soundChoreographer() {
+		return soundChoreographer;
 	}
 
 	public static List<EventDef> byCategory(String filter) {
@@ -326,6 +345,14 @@ public class EventEngine {
 	public void onServerTick(MinecraftServer srv) {
 		this.server = srv;
 		tickCounter++;
+
+		String activeId = activeEvent != null ? activeEvent.id() : null;
+		String seasonId = cfg.holidayAtmosphereEnabled && cfg.activeSeason != null ? cfg.activeSeason : "off";
+		boolean winterEvent = activeId != null && (activeId.equals("diciembre_magico") || activeId.equals("novena_aguinaldos") || activeId.equals("nochebuena_navidad"));
+		boolean winterSeason = "diciembre".equalsIgnoreCase(seasonId) || "navidad".equalsIgnoreCase(seasonId);
+
+		soundChoreographer.onServerTick(srv, activeId, seasonId, tickCounter);
+		snowManager.onServerTick(srv, winterSeason || winterEvent, winterEvent);
 
 		// 10 FPS coreografía visual/física cuando hay evento activo
 		if (activeEvent != null && tickCounter % 2 == 0) {
@@ -382,6 +409,7 @@ public class EventEngine {
 
 	public void onPlayerJoin(ServerPlayer p) {
 		if (bossBar != null && activeEvent != null) bossBar.addPlayer(p);
+		soundChoreographer.onPlayerJoin(p);
 	}
 
 	public void onPlayerLeave(ServerPlayer p) {
@@ -390,6 +418,7 @@ public class EventEngine {
 
 	public void shutdown() {
 		if (activeEvent != null) stopActiveEvent(false);
+		snowManager.saveOnShutdown();
 	}
 
 	private void maybeScheduleDynamicSlot(long now) {
@@ -514,6 +543,18 @@ public class EventEngine {
 			spawnNovenaStar();
 		}
 
+		soundChoreographer.reset();
+		String seasonId = cfg.holidayAtmosphereEnabled && cfg.activeSeason != null ? cfg.activeSeason : "off";
+		soundChoreographer.onServerTick(server, def.id(), seasonId, 20);
+		skySpectacle.spawnForEvent(server, def.id());
+		if (def.id().equals("diciembre_magico") || def.id().equals("novena_aguinaldos") || def.id().equals("nochebuena_navidad")) {
+			santaSleigh.start(server);
+			snowManager.burstNow(server, 180, 26);
+			SoundChoreographer.ringRealChurchBells(server);
+		} else if (def.id().equals("noche_velitas") || def.id().equals("anio_nuevo") || def.id().equals("veinte_julio")) {
+			SoundChoreographer.ringRealChurchBells(server);
+		}
+
 		runEventWave(def);
 	}
 
@@ -527,10 +568,28 @@ public class EventEngine {
 			bossBar.removeAllPlayers();
 			bossBar = null;
 		}
+		for (Meteor m : meteors) TextUtil.discardEntity(m.level, m.blockUuid);
+		for (StarBeacon b : beacons) {
+			TextUtil.discardEntity(b.level, b.displayUuid);
+			TextUtil.discardEntity(b.level, b.crystalUuid);
+		}
 		meteors.clear();
 		beacons.clear();
 		rifts.clear();
 		giftedPlayers.clear();
+		santaSleigh.stop(server);
+		skySpectacle.clear(server);
+		boolean hasActiveSeason = cfg.holidayAtmosphereEnabled && cfg.activeSeason != null && !"off".equalsIgnoreCase(cfg.activeSeason);
+		if (!hasActiveSeason) {
+			soundChoreographer.stopAll(server);
+		} else {
+			soundChoreographer.reset();
+		}
+		boolean keepWinter = cfg.holidayAtmosphereEnabled && cfg.activeSeason != null
+			&& ("diciembre".equalsIgnoreCase(cfg.activeSeason) || "navidad".equalsIgnoreCase(cfg.activeSeason));
+		if (!keepWinter) {
+			snowManager.startMelting();
+		}
 		if (starLevel != null && starDisplayUuid != null) {
 			discardDisplayByUuid(starLevel, starDisplayUuid);
 		}
@@ -544,23 +603,33 @@ public class EventEngine {
 	}
 
 	/**
-	 * Coreografía a 10 FPS (cada 2 ticks): meteoros, auroras, árbol de navidad 3D, farolitos y estrella de la novena.
+	 * Coreografía a 10 FPS (cada 2 ticks): Trineo 3D de Papá Noel, espectáculos 3D en cielo, meteoros y farolitos.
 	 */
 	private void runFrameEffects(EventDef def, int tick) {
 		long now = System.currentTimeMillis();
-		List<ServerPlayer> players = survivalPlayers();
+		List<ServerPlayer> players = allOnlinePlayers();
 
-		// Meteoros en vuelo
+		if (def.id().equals("diciembre_magico") || def.id().equals("novena_aguinaldos") || def.id().equals("nochebuena_navidad")) {
+			santaSleigh.tick(server);
+		}
+		skySpectacle.tick(server, def.id(), Math.max(0L, activeEndsAt - now));
+
+		// Meteoros en vuelo con bloque 3D girando
 		if (!meteors.isEmpty()) {
 			Iterator<Meteor> it = meteors.iterator();
 			while (it.hasNext()) {
 				Meteor m = it.next();
 				m.x += m.vx; m.y += m.vy; m.z += m.vz;
 				m.life++;
-				m.level.sendParticles(ParticleTypes.FLAME, m.x, m.y, m.z, 6, 0.25, 0.25, 0.25, 0.02);
-				m.level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, m.x, m.y + 0.3, m.z, 3, 0.15, 0.15, 0.15, 0.01);
-				m.level.sendParticles(ParticleTypes.END_ROD, m.x, m.y, m.z, 3, 0.2, 0.2, 0.2, 0.03);
+				if (m.blockUuid != null && m.level.getEntity(m.blockUuid) instanceof Display.BlockDisplay bd) {
+					bd.setPos(m.x, m.y, m.z);
+					TextUtil.updateDisplayTransform(bd, 1.6f, 1.6f, 1.6f, tick * 0.25f, tick * 0.15f, 0f);
+				}
+				m.level.sendParticles(ParticleTypes.FLAME, m.x, m.y, m.z, 8, 0.3, 0.3, 0.3, 0.02);
+				m.level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, m.x, m.y + 0.3, m.z, 4, 0.2, 0.2, 0.2, 0.01);
+				m.level.sendParticles(ParticleTypes.END_ROD, m.x, m.y, m.z, 4, 0.2, 0.2, 0.2, 0.03);
 				if (m.y <= m.targetY || m.life > 70) {
+					TextUtil.discardEntity(m.level, m.blockUuid);
 					impactMeteor(m);
 					it.remove();
 				}
@@ -574,14 +643,20 @@ public class EventEngine {
 				StarBeacon b = it.next();
 				if (now >= b.expiresAt) {
 					discardDisplayByUuid(b.level, b.displayUuid);
+					TextUtil.discardEntity(b.level, b.crystalUuid);
 					it.remove();
 					continue;
+				}
+				if (b.crystalUuid != null && b.level.getEntity(b.crystalUuid) instanceof Display.BlockDisplay bd) {
+					bd.setPos(b.x, b.y + 1.1 + Math.sin(tick * 0.12) * 0.25, b.z);
+					TextUtil.updateDisplayTransform(bd, 0.85f, 0.85f, 0.85f, tick * 0.1f, 0.4f, 0f);
 				}
 				b.level.sendParticles(b.treasureChest ? ParticleTypes.WAX_ON : ParticleTypes.END_ROD, b.x, b.y + 0.8, b.z, 4, 0.2, 1.8, 0.2, 0.01);
 				for (ServerPlayer p : players) {
 					if (p.level() == b.level && p.distanceToSqr(b.x, b.y, b.z) <= 6.25) {
 						claimStarBeacon(p, b);
 						discardDisplayByUuid(b.level, b.displayUuid);
+						TextUtil.discardEntity(b.level, b.crystalUuid);
 						it.remove();
 						break;
 					}
@@ -724,9 +799,11 @@ public class EventEngine {
 		}
 
 		if (beacons.size() < 4) {
-			UUID dispId = spawnTextBanner(m.level, m.x, m.targetY + 1.7, m.z,
+			UUID dispId = spawnTextBanner(m.level, m.x, m.targetY + 2.1, m.z,
 				Component.literal("✦ Fragmento Estelar (pasa cerca) ✦").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
-			beacons.add(new StarBeacon(m.level, m.x, m.targetY, m.z, dispId, false, System.currentTimeMillis() + 45_000L));
+			UUID crysId = TextUtil.spawnBlockDisplay(m.level, m.x, m.targetY + 1.0, m.z,
+				Blocks.AMETHYST_BLOCK.defaultBlockState(), 0.85f, 0.85f, 0.85f, 0f, 0f, 0f, EVENT_TAG);
+			beacons.add(new StarBeacon(m.level, m.x, m.targetY, m.z, dispId, crysId, false, System.currentTimeMillis() + 45_000L));
 		}
 	}
 
@@ -773,7 +850,8 @@ public class EventEngine {
 	private void runEventWave(EventDef def) {
 		if (server == null) return;
 		int era = currentEraIndex();
-		List<ServerPlayer> players = survivalPlayers();
+		List<ServerPlayer> players = allOnlinePlayers();
+		List<ServerPlayer> survivalTargets = survivalPlayers();
 		if (players.isEmpty()) return;
 		waveIndex++;
 
@@ -853,7 +931,8 @@ public class EventEngine {
 					double tz = p.getZ() + rng.nextInt(29) - 14;
 					double ty = p.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) tx, (int) tz);
 					double sy = ty + 28.0, sx = tx - 14.0 + rng.nextInt(9), sz = tz - 10.0 + rng.nextInt(9);
-					meteors.add(new Meteor(p.level(), sx, sy, sz, (tx - sx) / 22.0, (ty - sy) / 22.0, (tz - sz) / 22.0, ty));
+					UUID boulder = TextUtil.spawnBlockDisplay(p.level(), sx, sy, sz, Blocks.MAGMA_BLOCK.defaultBlockState(), 1.6f, 1.6f, 1.6f, 0f, 0f, 0f, EVENT_TAG);
+					meteors.add(new Meteor(p.level(), sx, sy, sz, (tx - sx) / 22.0, (ty - sy) / 22.0, (tz - sz) / 22.0, ty, boulder));
 					p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 25 * 20, 0, false, true));
 				}
 			}
@@ -953,9 +1032,11 @@ public class EventEngine {
 					int bx = (int) Math.floor(p.getX()) + rng.nextInt(33) - 16;
 					int bz = (int) Math.floor(p.getZ()) + rng.nextInt(33) - 16;
 					int by = p.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-					UUID dispId = spawnTextBanner(p.level(), bx + 0.5, by + 1.7, bz + 0.5,
+					UUID dispId = spawnTextBanner(p.level(), bx + 0.5, by + 2.2, bz + 0.5,
 						Component.literal("✦ Cofre del Horizonte (pasa cerca) ✦").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
-					beacons.add(new StarBeacon(p.level(), bx + 0.5, by, bz + 0.5, dispId, true, System.currentTimeMillis() + 50_000L));
+					UUID crysId = TextUtil.spawnBlockDisplay(p.level(), bx + 0.5, by + 1.1, bz + 0.5,
+						Blocks.GOLD_BLOCK.defaultBlockState(), 0.9f, 0.9f, 0.9f, 0f, 0f, 0f, EVENT_TAG);
+					beacons.add(new StarBeacon(p.level(), bx + 0.5, by, bz + 0.5, dispId, crysId, true, System.currentTimeMillis() + 50_000L));
 				}
 			}
 			case "canto_abejas" -> {
@@ -1002,13 +1083,11 @@ public class EventEngine {
 
 			// --- FESTIVOS COLOMBIANOS & TEMPORADA (MANUALES) ---
 			case "diciembre_magico" -> {
-				float[] carol = {1.0f, 1.12f, 1.26f, 1.5f, 1.33f};
-				TextUtil.playSoundAll(server, "minecraft:block.note_block.bell", 0.85f, carol[waveIndex % carol.length]);
 				if (waveIndex % 2 == 1) {
 					TextUtil.spawnCelebrationFireworks(server, 3, new int[]{0xE53935, 0x2E7D32, 0xFFD700, 0xFFFFFF});
 				}
 				String wish = DICIEMBRE_WISHES.get((waveIndex - 1) % DICIEMBRE_WISHES.size());
-				TextUtil.broadcastActionBar(server, wish, ChatFormatting.GOLD);
+				TextUtil.broadcastBadge(server, "Diciembre", ChatFormatting.GOLD, wish, ChatFormatting.WHITE);
 				buffAll(players, MobEffects.LUCK, 22, 0, MobEffects.REGENERATION, 12, 0, MobEffects.SPEED, 18);
 				grantBundleOnce(players, List.of(
 					new GiftSpec("minecraft:cookie", 2, "🍪 Buñuelo Navideño", "Receta oficial de Diciembre en Miscolandia"),
@@ -1017,13 +1096,11 @@ public class EventEngine {
 				), "✨ Recibiste Buñuelos, Natilla y Farolitos por Diciembre Mágico.");
 			}
 			case "novena_aguinaldos" -> {
-				float[] bellNotes = {1.0f, 1.26f, 1.5f, 1.26f};
-				TextUtil.playSoundAll(server, "minecraft:block.note_block.bell", 0.9f, bellNotes[waveIndex % bellNotes.length]);
 				String verse = NOVENA_VERSES.get((waveIndex - 1) % NOVENA_VERSES.size());
 				TextUtil.broadcastBadge(server, "Novena", ChatFormatting.GOLD, verse, ChatFormatting.WHITE);
-				TextUtil.broadcastActionBar(server, "🕯️ La Novena de Miscolandia · ¡Ven a nuestras almas!", ChatFormatting.YELLOW);
 				if (waveIndex % 2 == 0) {
 					TextUtil.spawnCelebrationFireworks(server, 3, new int[]{0xFFD700, 0xFFFFFF, 0x2E7D32, 0xE53935});
+					SoundChoreographer.ringRealChurchBells(server);
 				}
 				buffAll(players, MobEffects.HERO_OF_THE_VILLAGE, 24, 0, MobEffects.LUCK, 24, 0, MobEffects.REGENERATION, 14);
 				grantBundleOnce(players, List.of(
@@ -1134,20 +1211,19 @@ public class EventEngine {
 	}
 
 	private void spawnNovenaStar() {
-		List<ServerPlayer> players = survivalPlayers();
+		List<ServerPlayer> players = allOnlinePlayers();
 		if (players.isEmpty()) return;
 		ServerPlayer target = players.get(rng.nextInt(players.size()));
 		this.starLevel = target.level();
-		this.starX = target.getX();
-		this.starY = target.getY() + 9.0;
-		this.starZ = target.getZ();
-		this.starDisplayUuid = spawnTextBanner(starLevel, starX, starY + 1.2, starZ,
-			Component.literal("✦ ★ Estrella de la Novena ★ ✦").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+		this.starX = target.getX() - 4.0;
+		this.starY = target.getY() + 14.5;
+		this.starZ = target.getZ() - 4.0;
+		this.starDisplayUuid = null;
 		this.bossBarNote = "Estrella X " + (int) Math.floor(starX) + ", Z " + (int) Math.floor(starZ);
 	}
 
 	private void spawnCaravan() {
-		List<ServerPlayer> players = survivalPlayers();
+		List<ServerPlayer> players = allOnlinePlayers();
 		if (players.isEmpty()) return;
 		ServerPlayer target = players.get(rng.nextInt(players.size()));
 		ServerLevel lvl = target.level();
@@ -1340,6 +1416,11 @@ public class EventEngine {
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			if (!bossBar.getPlayers().contains(p)) bossBar.addPlayer(p);
 		}
+	}
+
+	private List<ServerPlayer> allOnlinePlayers() {
+		if (server == null) return List.of();
+		return new ArrayList<>(server.getPlayerList().getPlayers());
 	}
 
 	private List<ServerPlayer> survivalPlayers() {

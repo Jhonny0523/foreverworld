@@ -7,6 +7,7 @@ import com.miscolandia.config.ModConfig;
 import com.miscolandia.economy.EconomyService;
 import com.miscolandia.enforcement.CustomsEnforcer;
 import com.miscolandia.events.EventEngine;
+import com.miscolandia.events.SoundChoreographer;
 import com.miscolandia.holidays.HolidayCalendar;
 import com.miscolandia.presentation.SlidePresenter;
 import com.miscolandia.religion.ReligionService;
@@ -201,6 +202,10 @@ public class MiscolandiaCommands {
 				.executes(ctx -> { cmdEventoToggle(ctx.getSource(), true); return 1; }))
 			.then(Commands.literal("off")
 				.executes(ctx -> { cmdEventoToggle(ctx.getSource(), false); return 1; }))
+			.then(Commands.literal("musica")
+				.then(Commands.argument("estado", StringArgument.word())
+					.suggests(suggestWords(List.of("on", "off")))
+					.executes(ctx -> { cmdEventoMusica(ctx.getSource(), StringArgument.getString(ctx, "estado")); return 1; })))
 			.then(Commands.literal("config")
 				.then(Commands.argument("args", StringArgument.greedyString())
 					.executes(ctx -> { cmdEventoConfig(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; }))));
@@ -208,8 +213,16 @@ public class MiscolandiaCommands {
 		d.register(Commands.literal("temporada")
 			.executes(ctx -> { cmdTemporada(ctx.getSource(), ""); return 1; })
 			.then(Commands.argument("modo", StringArgument.word())
-				.suggests(suggestWords(List.of("diciembre", "navidad", "velitas", "halloween", "amor_amistad", "off")))
+				.suggests(suggestWords(List.of("diciembre", "navidad", "velitas", "halloween", "amor_amistad", "derretir", "off")))
 				.executes(ctx -> { cmdTemporada(ctx.getSource(), StringArgument.getString(ctx, "modo")); return 1; })));
+
+		List<String> musicArgs = new ArrayList<>(SoundChoreographer.allTrackIds());
+		musicArgs.addAll(List.of("siguiente", "stop", "on", "off"));
+		d.register(Commands.literal("musica")
+			.executes(ctx -> { cmdMusica(ctx.getSource(), ""); return 1; })
+			.then(Commands.argument("accion", StringArgument.word())
+				.suggests(suggestWords(musicArgs))
+				.executes(ctx -> { cmdMusica(ctx.getSource(), StringArgument.getString(ctx, "accion")); return 1; })));
 
 		d.register(Commands.literal("novedades")
 			.executes(ctx -> { cmdNovedades(ctx.getSource(), ""); return 1; })
@@ -268,6 +281,7 @@ public class MiscolandiaCommands {
 			case "estudio" -> { cmdOffering(src, "razon"); yield true; }
 			case "evento", "eventos" -> { cmdEvento(src, arg); yield true; }
 			case "temporada" -> { cmdTemporada(src, arg); yield true; }
+			case "musica", "música" -> { cmdMusica(src, arg); yield true; }
 			case "novedades", "patchnotes" -> { cmdNovedades(src, arg); yield true; }
 			case "certificado" -> { cmdCertificado(src, arg); yield true; }
 			case "papel" -> { cmdPapel(src, arg); yield true; }
@@ -626,6 +640,10 @@ public class MiscolandiaCommands {
 			cmdEventoToggle(src, sub.equals("on"));
 			return;
 		}
+		if (sub.equals("musica") || sub.equals("música")) {
+			cmdEventoMusica(src, p.length >= 2 ? p[1] : "");
+			return;
+		}
 		if (sub.equals("detener") || sub.equals("stop") || sub.equals("fin")) {
 			boolean stopped = events.stopActiveEvent(true);
 			reply(src, "Eventos", ChatFormatting.YELLOW, stopped ? "Evento detenido y entidades limpiadas." : "No había evento activo.");
@@ -649,6 +667,43 @@ public class MiscolandiaCommands {
 		cfg.save();
 		TextUtil.broadcastBadge(src.getServer(), "Eventos", ChatFormatting.GOLD,
 			"Eventos espontáneos: " + (cfg.eventsEnabled ? "ACTIVOS" : "PAUSADOS"), ChatFormatting.WHITE);
+	}
+
+	private void cmdEventoMusica(CommandSourceStack src, String arg) {
+		if (!isFounderOrConsole(src)) return;
+		if ("off".equalsIgnoreCase(arg)) cfg.eventMusicEnabled = false;
+		else if ("on".equalsIgnoreCase(arg)) cfg.eventMusicEnabled = true;
+		else cfg.eventMusicEnabled = !cfg.eventMusicEnabled;
+		cfg.save();
+		if (!cfg.eventMusicEnabled) {
+			events.soundChoreographer().stopAll(src.getServer());
+		}
+		TextUtil.broadcastBadge(src.getServer(), "Música", ChatFormatting.GOLD,
+			"Música instrumental de temporada/eventos: " + (cfg.eventMusicEnabled ? "ACTIVA" : "SILENCIADA"), ChatFormatting.WHITE);
+	}
+
+	private void cmdMusica(CommandSourceStack src, String rawArg) {
+		String arg = rawArg == null ? "" : rawArg.trim().toLowerCase();
+		if (arg.isBlank()) {
+			reply(src, "Música", ChatFormatting.GOLD, events.soundChoreographer().currentStatus()
+				+ " · Pistas: " + String.join(", ", SoundChoreographer.allTrackIds()));
+			return;
+		}
+		if (!isFounderOrConsole(src)) return;
+		if ("on".equals(arg) || "off".equals(arg)) {
+			cmdEventoMusica(src, arg);
+			return;
+		}
+		if ("stop".equals(arg) || "detener".equals(arg)) {
+			events.soundChoreographer().stopAll(src.getServer());
+			reply(src, "Música", ChatFormatting.YELLOW, "Música detenida en el servidor.");
+			return;
+		}
+		if ("siguiente".equals(arg) || "next".equals(arg)) {
+			reply(src, "Música", ChatFormatting.GOLD, events.soundChoreographer().skipNext(src.getServer()));
+			return;
+		}
+		reply(src, "Música", ChatFormatting.GOLD, events.soundChoreographer().playSpecific(src.getServer(), arg));
 	}
 
 	private void cmdEventoConfig(CommandSourceStack src, String args) {
@@ -720,12 +775,18 @@ public class MiscolandiaCommands {
 				? "OFF (desactivada)"
 				: cfg.activeSeason.toUpperCase();
 			reply(src, "Temporada", ChatFormatting.GOLD,
-				"Estado actual: " + cur + " · Modos: /temporada <diciembre|navidad|velitas|halloween|amor_amistad|off>");
+				"Estado actual: " + cur + " · Nieve temporal: " + events.snowManager().trackedCount() + " bloques · Modos: /temporada <diciembre|navidad|velitas|halloween|amor_amistad|derretir|off>");
 			return;
 		}
 		if (!isFounderOrConsole(src)) return;
+		if ("derretir".equals(m)) {
+			int n = events.snowManager().trackedCount();
+			events.snowManager().startMelting();
+			reply(src, "Temporada", ChatFormatting.AQUA, "Derritiendo gradualmente " + n + " capas temporales de nieve...");
+			return;
+		}
 		if (!Set.of("diciembre", "navidad", "velitas", "halloween", "amor_amistad", "off").contains(m)) {
-			reply(src, "Temporada", ChatFormatting.YELLOW, "Modo inválido. Usa: diciembre | navidad | velitas | halloween | amor_amistad | off");
+			reply(src, "Temporada", ChatFormatting.YELLOW, "Modo inválido. Usa: diciembre | navidad | velitas | halloween | amor_amistad | derretir | off");
 			return;
 		}
 		cfg.activeSeason = m;
@@ -733,13 +794,16 @@ public class MiscolandiaCommands {
 		cfg.save();
 
 		if ("off".equals(m)) {
-			TextUtil.broadcastBadge(src.getServer(), "Temporada", ChatFormatting.GRAY, "Ambiente estacional desactivado.", ChatFormatting.WHITE);
+			events.snowManager().startMelting();
+			events.soundChoreographer().stopAll(src.getServer());
+			TextUtil.broadcastBadge(src.getServer(), "Temporada", ChatFormatting.GRAY, "Ambiente estacional desactivado (la nieve temporal se irá derritiendo).", ChatFormatting.WHITE);
 			return;
 		}
 		if ("diciembre".equals(m) || "navidad".equals(m)) {
+			events.snowManager().burstNow(src.getServer(), 220, 28);
 			TextUtil.broadcastTitle(src.getServer(), "✦ ¡LLEGÓ DICIEMBRE A MISCOLANDIA! ✦", ChatFormatting.GOLD,
-				"Nieve suave y espíritu navideño activados", ChatFormatting.AQUA, 15, 80, 20);
-			TextUtil.playSoundAll(src.getServer(), "minecraft:block.note_block.bell", 0.9f, 1.25f);
+				"Nevada intensa, nieve en el suelo y música navideña activadas", ChatFormatting.AQUA, 15, 80, 20);
+			SoundChoreographer.ringRealChurchBells(src.getServer());
 			TextUtil.spawnCelebrationFireworks(src.getServer(), 3, new int[]{0xE53935, 0x2E7D32, 0xFFD700, 0xFFFFFF});
 		}
 		TextUtil.broadcastBadge(src.getServer(), "Temporada", ChatFormatting.GOLD,
@@ -753,7 +817,7 @@ public class MiscolandiaCommands {
 			reply(src, "Novedades", ChatFormatting.GOLD, "Iniciando presentación v3.2 (6 pantallas) en el servidor.");
 			return;
 		}
-		reply(src, "Novedades", ChatFormatting.GOLD, "Miscolandia v3.2 (Fabric 26.4 Oficial): Aduana equilibrada, 48 Eventos (28 Era 1 + 10 Era 2 + 10 festivos manuales), /temporada, Economía y Santuarios.");
+		reply(src, "Novedades", ChatFormatting.GOLD, "Miscolandia v3.3 (Fabric 26.4 Oficial): 48 Eventos 3D (Papá Noel volando, árbol 3D, nieve real reversible), Música Instrumental por Resource Pack (/musica), Distant Horizons 256 chunks.");
 		reply(src, "Presentar", ChatFormatting.AQUA, "Fundadores: usa /novedades show o !novedades show para lanzarlo en pantalla.");
 	}
 
@@ -913,7 +977,7 @@ public class MiscolandiaCommands {
 	}
 
 	private void cmdAyuda(CommandSourceStack src) {
-		reply(src, "Miscolandia Fabric", ChatFormatting.AQUA, "Comandos (/ o !): ranking, hitos, obras, saldo, precio, cambio, contrato, pagar, fe, altar, academia, bendicion, duelo, trato, permiso, mod, anuncios, cronica, portal, estacion, gps, ofrenda, estudio, fiesta, evento, temporada, novedades, certificado, papel.");
+		reply(src, "Miscolandia Fabric", ChatFormatting.AQUA, "Comandos (/ o !): ranking, hitos, obras, saldo, precio, cambio, contrato, pagar, fe, altar, academia, bendicion, duelo, trato, permiso, mod, anuncios, cronica, portal, estacion, gps, ofrenda, estudio, fiesta, evento, temporada, musica, novedades, certificado, papel.");
 		reply(src, "NPCs IA (si bot activo)", ChatFormatting.GOLD, "Habla en chat: Juez, Fiscal, Arquitecto, Banquero, Archivista, Cartógrafo, Consejero/Filósofo/Guía/Sacerdote, Pregonero.");
 	}
 

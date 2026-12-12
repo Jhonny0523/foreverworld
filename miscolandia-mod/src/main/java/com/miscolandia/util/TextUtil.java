@@ -1,7 +1,9 @@
 package com.miscolandia.util;
 
+import com.mojang.math.Transformation;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
@@ -14,22 +16,35 @@ import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Brightness;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.FireworkExplosion;
 import net.minecraft.world.item.component.Fireworks;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class TextUtil {
 	private static final Map<Character, ChatFormatting> LEGACY_CODES = Map.ofEntries(
@@ -113,33 +128,143 @@ public final class TextUtil {
 		}
 	}
 
+	public static void playSoundPlayer(ServerPlayer p, Holder<SoundEvent> sound, float volume, float pitch) {
+		if (p == null || sound == null) return;
+		p.connection.send(new ClientboundSoundPacket(
+			sound, SoundSource.RECORDS,
+			p.getX(), p.getY(), p.getZ(),
+			volume, pitch, ThreadLocalRandom.current().nextLong()));
+	}
+
+	public static void playSoundAll(MinecraftServer server, Holder<SoundEvent> sound, float volume, float pitch) {
+		if (server == null || sound == null) return;
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			playSoundPlayer(p, sound, volume, pitch);
+		}
+	}
+
+	public static void playSoundAll(MinecraftServer server, SoundEvent sound, float volume, float pitch) {
+		if (sound == null) return;
+		playSoundAll(server, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), volume, pitch);
+	}
+
 	public static void playSoundAll(MinecraftServer server, String soundId, float volume, float pitch) {
 		if (server == null || soundId == null || soundId.isBlank()) return;
 		Identifier id = Identifier.tryParse(soundId.trim());
 		if (id == null) return;
 		SoundEvent se = BuiltInRegistries.SOUND_EVENT.getOptional(id).orElse(null);
 		if (se == null) return;
+		playSoundAll(server, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(se), volume, pitch);
+	}
+
+	public static void playCustomSoundPlayer(ServerPlayer p, String namespace, String path, float volume, float pitch) {
+		if (p == null || namespace == null || path == null) return;
+		Holder<SoundEvent> holder = Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath(namespace, path)));
+		p.connection.send(new ClientboundSoundPacket(
+			holder, SoundSource.RECORDS,
+			p.getX(), p.getY(), p.getZ(),
+			volume, pitch, ThreadLocalRandom.current().nextLong()));
+	}
+
+	public static void playCustomSoundAll(MinecraftServer server, String namespace, String path, float volume, float pitch) {
+		if (server == null) return;
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-			p.level().playSound(null, p.getX(), p.getY(), p.getZ(), se, SoundSource.MASTER, volume, pitch);
+			playCustomSoundPlayer(p, namespace, path, volume, pitch);
+		}
+	}
+
+	public static void stopMusicPlayer(ServerPlayer p) {
+		if (p == null) return;
+		p.connection.send(new ClientboundStopSoundPacket(null, SoundSource.RECORDS));
+	}
+
+	public static void stopMusicAll(MinecraftServer server) {
+		if (server == null) return;
+		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+			stopMusicPlayer(p);
 		}
 	}
 
 	public static void spawnCelebrationFireworks(MinecraftServer server, int count, int[] rgbColors) {
 		if (server == null) return;
-		int[][] offsets = {{3, 3}, {-3, 3}, {3, -3}, {-3, -3}, {0, 5}};
+		int[][] offsets = {{4, 4}, {-4, 4}, {4, -4}, {-4, -4}, {0, 6}, {6, 0}};
 		IntList cols = IntList.of(rgbColors != null && rgbColors.length > 0 ? rgbColors : new int[]{0xFFD700, 0x55FFFF, 0xFF55FF});
+		FireworkExplosion.Shape[] shapes = {FireworkExplosion.Shape.STAR, FireworkExplosion.Shape.LARGE_BALL, FireworkExplosion.Shape.BURST};
 		for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 			ServerLevel lvl = p.level();
-			for (int i = 0; i < Math.max(1, Math.min(5, count)); i++) {
+			for (int i = 0; i < Math.max(1, Math.min(6, count)); i++) {
 				int[] off = offsets[i % offsets.length];
 				ItemStack stack = new ItemStack(Items.FIREWORK_ROCKET);
-				stack.set(DataComponents.FIREWORKS, new Fireworks(1, List.of(
-					new FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL, cols, IntList.of(0xFFFFFF), true, true)
+				stack.set(DataComponents.FIREWORKS, new Fireworks(1 + (i % 2), List.of(
+					new FireworkExplosion(shapes[i % shapes.length], cols, IntList.of(0xFFFFFF, 0xFFD700), true, true)
 				)));
-				FireworkRocketEntity rocket = new FireworkRocketEntity(lvl, p.getX() + off[0], p.getY() + 1.2, p.getZ() + off[1], stack);
+				FireworkRocketEntity rocket = new FireworkRocketEntity(lvl, p.getX() + off[0], p.getY() + 1.5, p.getZ() + off[1], stack);
 				lvl.addFreshEntity(rocket);
 			}
 		}
+	}
+
+	public static UUID spawnBlockDisplay(
+		ServerLevel lvl,
+		double x, double y, double z,
+		BlockState state,
+		float sx, float sy, float sz,
+		float yawRad, float pitchRad, float rollRad,
+		String tag
+	) {
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.withDefaultNamespace("block_display")).orElse(null);
+		if (type == null || !(type.create(lvl, EntitySpawnReason.EVENT) instanceof Display.BlockDisplay bd)) return null;
+		bd.setPos(x, y, z);
+		bd.setBlockState(state);
+		bd.setBrightnessOverride(Brightness.FULL_BRIGHT);
+		bd.setViewRange(8.0f);
+		bd.setPosRotInterpolationDuration(3);
+		bd.setTransformationInterpolationDuration(3);
+		applyCenteredTransform(bd, sx, sy, sz, yawRad, pitchRad, rollRad);
+		if (tag != null && !tag.isBlank()) bd.addTag(tag);
+		lvl.addFreshEntity(bd);
+		return bd.getUUID();
+	}
+
+	public static void updateDisplayTransform(Display d, float sx, float sy, float sz, float yawRad, float pitchRad, float rollRad) {
+		if (d == null) return;
+		d.setTransformationInterpolationDelay(0);
+		d.setTransformationInterpolationDuration(3);
+		applyCenteredTransform(d, sx, sy, sz, yawRad, pitchRad, rollRad);
+	}
+
+	private static void applyCenteredTransform(Display d, float sx, float sy, float sz, float yawRad, float pitchRad, float rollRad) {
+		Quaternionf rot = new Quaternionf().rotationYXZ(yawRad, pitchRad, rollRad);
+		Vector3f tr = new Vector3f(-0.5f * sx, -0.5f * sy, -0.5f * sz);
+		rot.transform(tr);
+		d.setTransformation(new Transformation(tr, rot, new Vector3f(sx, sy, sz), new Quaternionf()));
+	}
+
+	public static UUID spawnTextBanner(ServerLevel lvl, double x, double y, double z, Component text, String tag) {
+		EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.withDefaultNamespace("text_display")).orElse(null);
+		if (type == null || !(type.create(lvl, EntitySpawnReason.EVENT) instanceof Display.TextDisplay disp)) return null;
+		disp.setPos(x, y, z);
+		disp.setText(text);
+		disp.setBillboardConstraints(Display.BillboardConstraints.CENTER);
+		disp.setBrightnessOverride(Brightness.FULL_BRIGHT);
+		disp.setViewRange(8.0f);
+		disp.setPosRotInterpolationDuration(3);
+		if (tag != null && !tag.isBlank()) disp.addTag(tag);
+		lvl.addFreshEntity(disp);
+		return disp.getUUID();
+	}
+
+	public static void discardEntity(ServerLevel lvl, UUID id) {
+		if (lvl == null || id == null) return;
+		Entity e = lvl.getEntity(id);
+		if (e != null) e.discard();
+	}
+
+	public static BlockState block(String vanillaId) {
+		return BuiltInRegistries.BLOCK
+			.getOptional(Identifier.withDefaultNamespace(vanillaId))
+			.orElse(Blocks.STONE)
+			.defaultBlockState();
 	}
 
 	public static ChatFormatting parseColor(String name, ChatFormatting fallback) {
