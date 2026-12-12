@@ -26,23 +26,23 @@ public class SlidePresenter {
 	private record ScheduledSlide(long fireTick, Slide slide) {}
 
 	public static final List<Slide> PATCH_NOTES_V3 = List.of(
-		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod Nativo v3.0 en vivo",
-			"¡Bienvenidos a Minecraft 26.4 Oficial! La lógica del reino ahora corre nativa dentro de Fabric sin peso extra en GPU.",
+		new Slide(0, "MISCOLANDIA · FABRIC 26.4", "Mega-Mod v3.1 en vivo",
+			"¡Bienvenidos a Minecraft 26.4 Oficial! Moderación equilibrada, 12 eventos cinematográficos, economía y santuarios nativos.",
 			"✨ Patch Notes 1/6 · Fabric 26.4 + 100% Vanilla Safe", ChatFormatting.GOLD, ChatFormatting.AQUA, 90, "minecraft:entity.player.levelup", false),
-		new Slide(110, "ADUANA Y PVP INSTANTÁNEO", "Cero comandos RCON · Cero lag",
-			"Monopolios, permisos (/permiso), tratos (/trato) y duelos (/duelo) se validan al instante antes de romper o golpear.",
-			"🛡 Protección nativa Fabric · 2/6", ChatFormatting.RED, ChatFormatting.YELLOW, 90, "minecraft:block.note_block.chime", false),
-		new Slide(220, "10 EVENTOS DINÁMICOS", "BossBars reales y cero drops",
-			"Luna de Sangre, Lluvia de Estrellas, Bendición de la Tierra, Veta Resonante, Carnaval y más con BossBar en pantalla.",
-			"⚡ Eventos dinámicos nativos · 3/6", ChatFormatting.LIGHT_PURPLE, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
-		new Slide(330, "PUENTE SUPABASE DIRECTO", "Anuncios web en ~10s + /ranking",
-			"La web y Minecraft sincronizan directo por HTTP: hitos, obras, leyes, cédulas, crónicas, /pagar y /gps sin intermediarios.",
-			"📡 Web ↔ Minecraft directo · 4/6", ChatFormatting.AQUA, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
-		new Slide(440, "FESTIVIDADES Y CONSEJERO", "Calendario UTC-5 + Filósofo/Sacerdote",
-			"Reclama aguinaldos en /fiesta y consulta al nuevo Consejero/Filósofo imparcial (evoluciona a Guía y Sacerdote de tu fe).",
-			"🕯 Festividades y Lore vivo · 5/6", ChatFormatting.GREEN, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
+		new Slide(110, "ADUANA EQUILIBRADA", "Aviso 1/2 en ActionBar · Cero fricción",
+			"Quitar pasto ya es libre, los fundadores juntos colaboran sin trabas y tienes botones clicables para /trato 5 o /duelo 10.",
+			"🛡 Modo equilibrado (suave | equilibrado | estricto) · 2/6", ChatFormatting.GOLD, ChatFormatting.YELLOW, 90, "minecraft:block.note_block.chime", false),
+		new Slide(220, "12 EVENTOS CINEMATOGRÁFICOS", "Meteoros, Aurora 3D, Caravana y Jefes",
+			"Fragmentos Estelares recolectables, Aurora Boreal, Veta Resonante, Tormenta Arcana, Mercader ceremonial y Mini-Jefes sin drops.",
+			"⚡ Coreografía nativa 10 FPS · 3/6", ChatFormatting.LIGHT_PURPLE, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
+		new Slide(330, "ECONOMÍA VIVA IN-GAME", "/saldo · /precio · /cambio · /contrato",
+			"Consulta reservas, tasas DR↔CU en tiempo real, precios de catálogo, contratos de la web y pagos con campanada dorada.",
+			"💰 Banco & Encargos directos · 4/6", ChatFormatting.AQUA, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
+		new Slide(440, "SANTUARIOS Y CONVICCIÓN", "/fe · /altar · /academia · /bendicion",
+			"Consagra un Altar de Fe o Academia de La Razón con aura ceremonial, bonificación en /ofrenda / /estudio y ambiente festivo.",
+			"🕯 Religión, Razón y Festividades · 5/6", ChatFormatting.GREEN, ChatFormatting.WHITE, 90, "minecraft:block.note_block.chime", false),
 		new Slide(550, "MUNDO 100% VANILLA SAFE", "Quita el mod cuando quieras sin daño",
-			"Cero bloques/ítems modificados: el mapa sigue siendo Minecraft 26.4 puro hoy y en 3 años. ¡Disfruten, Miscolandia!",
+			"Cero bloques/ítems custom: todo vive en vanilla y en la nube Supabase, descansando tu GPU. ¡A disfrutar, Miscolandia!",
 			"✦ Patch Notes 6/6 · ¡A construir!", ChatFormatting.GOLD, ChatFormatting.GREEN, 100, "minecraft:ui.toast.challenge_complete", true)
 	);
 

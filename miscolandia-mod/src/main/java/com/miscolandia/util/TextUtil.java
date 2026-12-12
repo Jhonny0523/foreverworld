@@ -4,7 +4,9 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
@@ -66,6 +68,15 @@ public final class TextUtil {
 		player.sendSystemMessage(Component.empty()
 			.append(badge(label, color))
 			.append(Component.literal(message).withStyle(msgColor)));
+	}
+
+	public static MutableComponent clickableButton(String label, ChatFormatting color, String command, String hover) {
+		return Component.literal("[" + label + "]")
+			.withStyle(Style.EMPTY
+				.withColor(color)
+				.withBold(true)
+				.withClickEvent(new ClickEvent.RunCommand(command))
+				.withHoverEvent(new HoverEvent.ShowText(Component.literal(hover).withStyle(ChatFormatting.GRAY))));
 	}
 
 	public static void broadcastBadge(MinecraftServer server, String label, ChatFormatting color, String message, ChatFormatting msgColor) {

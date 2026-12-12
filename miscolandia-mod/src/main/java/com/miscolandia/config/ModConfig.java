@@ -31,8 +31,10 @@ public class ModConfig {
 	public boolean announcementsEnabled = true;
 
 	public boolean enforcementEnabled = true;
+	public String moderationMode = "equilibrado"; // suave | equilibrado | estricto
 	public boolean pvpGuardEnabled = true;
-	public boolean punishInfractionClear = false; // in Fabric we cancel BEFORE break/attack, so drops rarely happen
+	public boolean punishInfractionClear = false;
+	public boolean holidayAtmosphereEnabled = true;
 
 	public boolean eventsEnabled = true;
 	public int eventSlotMinutes = 30;
@@ -196,7 +198,7 @@ public class ModConfig {
 	public Map<String, String> summaryLines() {
 		Map<String, String> m = new LinkedHashMap<>();
 		m.put("Supabase", supabaseUrl.isBlank() ? "No configurado" : supabaseUrl + " (worldId=" + worldId + ")");
-		m.put("Aduana", enforcementEnabled ? "Activa (nativa Fabric)" : "Pausada");
+		m.put("Aduana", enforcementEnabled ? ("Activa (modo " + moderationMode + ")") : "Pausada");
 		m.put("PvP", pvpGuardEnabled ? "Bloqueado sin /duelo" : "Libre");
 		m.put("Eventos", eventsEnabled ? ("Activos (" + eventChancePct + "% cada " + eventSlotMinutes + "m, pausa " + eventMinGapMinutes + "m)") : "Pausados");
 		return m;

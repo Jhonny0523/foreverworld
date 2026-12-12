@@ -1210,10 +1210,12 @@ async function handleRankingCommand({ player, bridge, rcon }) {
 const FABRIC_MOD_COMMANDS = new Set([
   'miscolandia', 'ranking', 'estadisticas', 'stats', 'marcador', 'top',
   'hitos', 'obras', 'yo', 'expediente', 'duelo', 'pvp', 'trato',
-  'mod', 'anuncios', 'permiso', 'permisos', 'pagar', 'cronica', 'crónica',
-  'portal', 'estacion', 'estación', 'gps', 'fiesta', 'festividad',
-  'ofrenda', 'estudio', 'evento', 'eventos', 'novedades', 'patchnotes',
-  'certificado', 'papel', 'colores'
+  'mod', 'anuncios', 'permiso', 'permisos', 'saldo', 'banco',
+  'precio', 'precios', 'cambio', 'contrato', 'contratos', 'pagar',
+  'fe', 'religion', 'religión', 'altar', 'academia', 'bendicion', 'bendición',
+  'cronica', 'crónica', 'portal', 'estacion', 'estación', 'gps',
+  'fiesta', 'festividad', 'ofrenda', 'estudio', 'evento', 'eventos',
+  'novedades', 'patchnotes', 'certificado', 'papel', 'colores'
 ]);
 
 async function handleChatCommand(player, message, ctx) {

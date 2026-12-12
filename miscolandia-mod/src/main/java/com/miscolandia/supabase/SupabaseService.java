@@ -53,6 +53,8 @@ public class SupabaseService {
 	private final List<WorldSnapshot.CatalogGuestQuest> guestQuests = new ArrayList<>();
 	private final List<WorldSnapshot.CatalogWorkCategory> workCategories = new ArrayList<>();
 	private final Map<String, WorldSnapshot.CatalogDocType> docTypes = new HashMap<>();
+	private int faithMilestonesCount = 5;
+	private int reasonMilestonesCount = 5;
 
 	private volatile MinecraftServer server;
 	private volatile JsonObject cachedRow;
@@ -116,6 +118,12 @@ public class SupabaseService {
 					));
 				}
 			}
+			if (root.has("faithMilestones") && root.get("faithMilestones").isJsonArray()) {
+				faithMilestonesCount = Math.max(1, root.getAsJsonArray("faithMilestones").size());
+			}
+			if (root.has("reasonMilestones") && root.get("reasonMilestones").isJsonArray()) {
+				reasonMilestonesCount = Math.max(1, root.getAsJsonArray("reasonMilestones").size());
+			}
 		} catch (Exception e) {
 			MiscolandiaMod.LOGGER.warn("[Catalog] Error cargando catalogo: {}", e.getMessage());
 		}
@@ -124,6 +132,10 @@ public class SupabaseService {
 	public boolean isConfigured() {
 		return cfg.supabaseSyncEnabled && !cfg.supabaseUrl.isBlank() && !cfg.supabaseAnonKey.isBlank();
 	}
+
+	public List<WorldSnapshot.CatalogWorkCategory> getWorkCategories() { return workCategories; }
+	public int getFaithMilestonesCount() { return faithMilestonesCount; }
+	public int getReasonMilestonesCount() { return reasonMilestonesCount; }
 
 	public void start(MinecraftServer srv) {
 		this.server = srv;
@@ -564,6 +576,7 @@ public class SupabaseService {
 	}
 
 	public String resolvePlayerPid(String nick, JsonObject state) {
+		if (nick == null || nick.isBlank()) return null;
 		if (cfg.isMyth(nick)) return "myth";
 		if (cfg.isScad(nick)) return "scad";
 		if (nick != null && state != null && state.has("guests") && state.get("guests").isJsonArray()) {
