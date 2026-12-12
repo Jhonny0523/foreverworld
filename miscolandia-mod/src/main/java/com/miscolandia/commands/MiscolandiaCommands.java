@@ -1,0 +1,584 @@
+package com.miscolandia.commands;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.miscolandia.config.ModConfig;
+import com.miscolandia.enforcement.CustomsEnforcer;
+import com.miscolandia.events.EventEngine;
+import com.miscolandia.holidays.HolidayCalendar;
+import com.miscolandia.presentation.SlidePresenter;
+import com.miscolandia.scribe.ScribeService;
+import com.miscolandia.supabase.SupabaseService;
+import com.miscolandia.util.TextUtil;
+import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class MiscolandiaCommands {
+	private static final Pattern SACRED_ITEM_RE = Pattern.compile("(?:candle|poppy|dandelion|cornflower|lily|rose|orchid|tulip|allium|amethyst|lapis|quartz|gold|emerald|diamond|lantern|honeycomb)");
+	private static final Pattern STUDY_ITEM_RE = Pattern.compile("(?:book|writable_book|written_book|paper|compass|map|spyglass|feather|ink_sac|glow_ink_sac|clock)");
+	private static final long OFFERING_COOLDOWN_MS = 10 * 60_000L;
+
+	private final ModConfig cfg;
+	private final SupabaseService supa;
+	private final CustomsEnforcer enforcer;
+	private final EventEngine events;
+	private final SlidePresenter slides;
+	private final Map<String, Long> offeringCooldowns = new ConcurrentHashMap<>();
+
+	public MiscolandiaCommands(ModConfig cfg, SupabaseService supa, CustomsEnforcer enforcer, EventEngine events, SlidePresenter slides) {
+		this.cfg = cfg;
+		this.supa = supa;
+		this.enforcer = enforcer;
+		this.events = events;
+		this.slides = slides;
+	}
+
+	public void register(CommandDispatcher<CommandSourceStack> d) {
+		d.register(Commands.literal("miscolandia")
+			.executes(ctx -> { showOverview(ctx.getSource()); return 1; })
+			.then(Commands.literal("estado").executes(ctx -> { showOverview(ctx.getSource()); return 1; }))
+			.then(Commands.literal("cancelar").executes(ctx -> {
+				int n = slides.cancelAll();
+				reply(ctx.getSource(), "Miscolandia", ChatFormatting.YELLOW, n > 0 ? "Presentación cancelada (" + n + " paso(s))." : "No había presentación activa.");
+				return 1;
+			}))
+			.then(Commands.literal("slides")
+				.then(Commands.argument("spec", StringArgument.greedyString())
+					.executes(ctx -> {
+						if (!isFounderOrConsole(ctx.getSource())) return 0;
+						List<SlidePresenter.Slide> list = SlidePresenter.parseCustom(StringArgument.getString(ctx, "spec"));
+						if (list.isEmpty()) {
+							reply(ctx.getSource(), "Slides", ChatFormatting.RED, "Usa: /miscolandia slides Título 1 | Sub 1 | Chat 1 ;; Título 2 | Sub 2");
+							return 0;
+						}
+						slides.startSlides(list);
+						reply(ctx.getSource(), "Slides", ChatFormatting.GOLD, "Reproduciendo " + list.size() + " pantalla(s) en el servidor.");
+						return 1;
+					}))));
+
+		d.register(Commands.literal("ranking").executes(ctx -> { cmdRanking(ctx.getSource()); return 1; }));
+		d.register(Commands.literal("hitos").executes(ctx -> { cmdHitos(ctx.getSource()); return 1; }));
+		d.register(Commands.literal("obras").executes(ctx -> { cmdObras(ctx.getSource()); return 1; }));
+		d.register(Commands.literal("yo").executes(ctx -> { cmdYo(ctx.getSource()); return 1; }));
+		d.register(Commands.literal("expediente")
+			.executes(ctx -> { cmdExpediente(ctx.getSource(), null); return 1; })
+			.then(Commands.argument("jugador", StringArgument.word())
+				.executes(ctx -> { cmdExpediente(ctx.getSource(), StringArgument.getString(ctx, "jugador")); return 1; })));
+
+		d.register(Commands.literal("duelo")
+			.executes(ctx -> { cmdDuel(ctx.getSource(), "10"); return 1; })
+			.then(Commands.argument("arg", StringArgument.word())
+				.executes(ctx -> { cmdDuel(ctx.getSource(), StringArgument.getString(ctx, "arg")); return 1; })));
+
+		d.register(Commands.literal("trato")
+			.executes(ctx -> { cmdTrade(ctx.getSource(), "5"); return 1; })
+			.then(Commands.argument("arg", StringArgument.word())
+				.executes(ctx -> { cmdTrade(ctx.getSource(), StringArgument.getString(ctx, "arg")); return 1; })));
+
+		d.register(Commands.literal("mod")
+			.then(Commands.argument("estado", StringArgument.word())
+				.executes(ctx -> { cmdModToggle(ctx.getSource(), StringArgument.getString(ctx, "estado")); return 1; })));
+
+		d.register(Commands.literal("anuncios")
+			.executes(ctx -> { reply(ctx.getSource(), "Web", ChatFormatting.AQUA, "Anuncios Web→MC: " + (cfg.announcementsEnabled ? "ACTIVOS" : "SILENCIADOS")); return 1; })
+			.then(Commands.argument("estado", StringArgument.word())
+				.executes(ctx -> { cmdAnuncios(ctx.getSource(), StringArgument.getString(ctx, "estado")); return 1; })));
+
+		d.register(Commands.literal("permiso")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdPermiso(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("pagar")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdPagar(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("cronica")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdCronica(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("portal")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdPortal(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("estacion")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdEstacion(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("gps")
+			.then(Commands.argument("destino", StringArgument.greedyString())
+				.executes(ctx -> { cmdGps(ctx.getSource(), StringArgument.getString(ctx, "destino")); return 1; })));
+
+		d.register(Commands.literal("fiesta").executes(ctx -> { cmdFiesta(ctx.getSource()); return 1; }));
+		d.register(Commands.literal("ofrenda").executes(ctx -> { cmdOffering(ctx.getSource(), "fe"); return 1; }));
+		d.register(Commands.literal("estudio").executes(ctx -> { cmdOffering(ctx.getSource(), "razon"); return 1; }));
+
+		d.register(Commands.literal("evento")
+			.executes(ctx -> { cmdEvento(ctx.getSource(), ""); return 1; })
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdEvento(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("novedades")
+			.executes(ctx -> { cmdNovedades(ctx.getSource(), ""); return 1; })
+			.then(Commands.argument("arg", StringArgument.word())
+				.executes(ctx -> { cmdNovedades(ctx.getSource(), StringArgument.getString(ctx, "arg")); return 1; })));
+
+		d.register(Commands.literal("certificado")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdCertificado(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("papel")
+			.then(Commands.argument("args", StringArgument.greedyString())
+				.executes(ctx -> { cmdPapel(ctx.getSource(), StringArgument.getString(ctx, "args")); return 1; })));
+
+		d.register(Commands.literal("colores").executes(ctx -> { cmdColores(ctx.getSource()); return 1; }));
+	}
+
+	/**
+	 * Maneja comandos escritos con "!" en el chat. Devuelve true si el mod lo manejó y no debe ir al chat público.
+	 */
+	public boolean handleChatBang(ServerPlayer player, String rawMsg) {
+		String body = rawMsg.substring(1).trim();
+		if (body.isBlank()) return false;
+		int sp = body.indexOf(' ');
+		String cmd = (sp < 0 ? body : body.substring(0, sp)).toLowerCase();
+		String arg = sp < 0 ? "" : body.substring(sp + 1).trim();
+		CommandSourceStack src = player.createCommandSourceStack();
+
+		return switch (cmd) {
+			case "miscolandia" -> { handleMiscolandiaArg(src, arg); yield true; }
+			case "ranking", "estadisticas", "stats", "marcador", "top" -> { cmdRanking(src); yield true; }
+			case "hitos" -> { cmdHitos(src); yield true; }
+			case "obras" -> { cmdObras(src); yield true; }
+			case "yo" -> { cmdYo(src); yield true; }
+			case "expediente" -> { cmdExpediente(src, arg); yield true; }
+			case "duelo", "pvp" -> { cmdDuel(src, arg.isBlank() ? "10" : arg); yield true; }
+			case "trato" -> { cmdTrade(src, arg.isBlank() ? "5" : arg); yield true; }
+			case "mod" -> { cmdModToggle(src, arg); yield true; }
+			case "anuncios" -> { cmdAnuncios(src, arg); yield true; }
+			case "permiso", "permisos" -> { cmdPermiso(src, cmd.equals("permisos") ? ("lista " + arg).trim() : arg); yield true; }
+			case "pagar" -> { cmdPagar(src, arg); yield true; }
+			case "cronica", "crónica" -> { cmdCronica(src, arg); yield true; }
+			case "portal" -> { cmdPortal(src, arg); yield true; }
+			case "estacion", "estación" -> { cmdEstacion(src, arg); yield true; }
+			case "gps" -> { cmdGps(src, arg); yield true; }
+			case "fiesta", "festividad" -> { cmdFiesta(src); yield true; }
+			case "ofrenda" -> { cmdOffering(src, "fe"); yield true; }
+			case "estudio" -> { cmdOffering(src, "razon"); yield true; }
+			case "evento", "eventos" -> { cmdEvento(src, arg); yield true; }
+			case "novedades", "patchnotes" -> { cmdNovedades(src, arg); yield true; }
+			case "certificado" -> { cmdCertificado(src, arg); yield true; }
+			case "papel" -> { cmdPapel(src, arg); yield true; }
+			case "colores" -> { cmdColores(src); yield true; }
+			case "ayuda", "fw", "comandos" -> { cmdAyuda(src); yield true; }
+			default -> false;
+		};
+	}
+
+	private void handleMiscolandiaArg(CommandSourceStack src, String arg) {
+		if (arg.equalsIgnoreCase("cancelar")) {
+			int n = slides.cancelAll();
+			reply(src, "Miscolandia", ChatFormatting.YELLOW, n > 0 ? "Presentación cancelada." : "Sin presentación activa.");
+			return;
+		}
+		if (arg.toLowerCase().startsWith("slides ")) {
+			if (!isFounderOrConsole(src)) return;
+			List<SlidePresenter.Slide> list = SlidePresenter.parseCustom(arg.substring(7).trim());
+			if (!list.isEmpty()) {
+				slides.startSlides(list);
+				reply(src, "Slides", ChatFormatting.GOLD, "Reproduciendo " + list.size() + " pantalla(s).");
+				return;
+			}
+		}
+		showOverview(src);
+	}
+
+	private void showOverview(CommandSourceStack src) {
+		for (Map.Entry<String, String> e : cfg.summaryLines().entrySet()) {
+			reply(src, e.getKey(), ChatFormatting.AQUA, e.getValue());
+		}
+		reply(src, "Estado", ChatFormatting.GOLD, enforcer.statusSummary(src.getServer()) + " · " + events.statusText());
+	}
+
+	private void cmdRanking(CommandSourceStack src) {
+		JsonObject row = supa.fetchWorld(false);
+		if (row == null || !row.has("state")) {
+			reply(src, "Ranking", ChatFormatting.RED, "Supabase no disponible.");
+			return;
+		}
+		reply(src, "Ranking", ChatFormatting.GOLD, supa.buildRankingSummary(row.getAsJsonObject("state")));
+	}
+
+	private void cmdHitos(CommandSourceStack src) {
+		JsonObject row = supa.fetchWorld(false);
+		if (row == null || !row.has("state")) {
+			reply(src, "Hitos", ChatFormatting.RED, "Supabase no disponible.");
+			return;
+		}
+		List<String> lines = supa.buildHitosPendingLines(row.getAsJsonObject("state"));
+		for (int i = 0; i < Math.min(8, lines.size()); i++) {
+			reply(src, i == 0 ? "Hitos" : "·", i == 0 ? ChatFormatting.GREEN : ChatFormatting.GRAY, lines.get(i));
+		}
+	}
+
+	private void cmdObras(CommandSourceStack src) {
+		JsonObject row = supa.fetchWorld(false);
+		if (row == null || !row.has("state")) {
+			reply(src, "Obras", ChatFormatting.RED, "Supabase no disponible.");
+			return;
+		}
+		JsonObject state = row.getAsJsonObject("state");
+		JsonArray works = state.has("economy") && state.getAsJsonObject("economy").has("works")
+			? state.getAsJsonObject("economy").getAsJsonArray("works") : new JsonArray();
+		int aud = 0, pend = 0;
+		List<String> pendNames = new ArrayList<>();
+		for (JsonElement el : works) {
+			if (!el.isJsonObject()) continue;
+			JsonObject w = el.getAsJsonObject();
+			String st = w.has("status") ? w.get("status").getAsString() : "";
+			if ("auditada".equals(st)) aud++;
+			else if ("pendiente".equals(st)) {
+				pend++;
+				if (pendNames.size() < 4 && w.has("name")) pendNames.add(w.get("name").getAsString());
+			}
+		}
+		reply(src, "Obras", ChatFormatting.AQUA, "Auditadas: " + aud + " | Pendientes: " + pend
+			+ (pendNames.isEmpty() ? "" : " (" + String.join(", ", pendNames) + ")"));
+	}
+
+	private void cmdYo(CommandSourceStack src) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String nick = sp.getGameProfile().name();
+		String role = cfg.roleOf(nick);
+		List<CustomsEnforcer.Permit> pList = enforcer.listPermits(nick);
+		String permTxt = pList.isEmpty() ? "ninguno" : String.join(", ", pList.stream().map(CustomsEnforcer.Permit::scope).toList());
+		reply(src, "Ficha", ChatFormatting.GREEN, nick + " (" + role.toUpperCase() + ") | Permisos activos: " + permTxt);
+	}
+
+	private void cmdExpediente(CommandSourceStack src, String target) {
+		String who = (target == null || target.isBlank()) && src.getPlayer() != null ? src.getPlayer().getGameProfile().name() : target;
+		List<String> list = enforcer.getRecentInfractions(who, 5);
+		if (list.isEmpty()) {
+			reply(src, "Expediente", ChatFormatting.GREEN, (who == null ? "Global" : who) + ": sin infracciones recientes.");
+		} else {
+			for (String s : list) reply(src, "Expediente", ChatFormatting.YELLOW, s);
+		}
+	}
+
+	private void cmdDuel(CommandSourceStack src, String arg) {
+		if ("fin".equalsIgnoreCase(arg) || "off".equalsIgnoreCase(arg)) {
+			enforcer.closeDuel();
+			TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.AQUA, "Duelo PvP cerrado. Protección reactivada.", ChatFormatting.WHITE);
+			return;
+		}
+		int mins = parseMinutes(arg, 10, 1, 30);
+		enforcer.openDuel(mins);
+		TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.RED, "⚔ Duelo PvP habilitado por " + mins + " min (usa /duelo fin al terminar).", ChatFormatting.WHITE);
+	}
+
+	private void cmdTrade(CommandSourceStack src, String arg) {
+		if ("fin".equalsIgnoreCase(arg) || "off".equalsIgnoreCase(arg)) {
+			enforcer.closeTrade();
+			TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.AQUA, "Ventana de trato libre cerrada.", ChatFormatting.WHITE);
+			return;
+		}
+		int mins = parseMinutes(arg, 5, 1, 20);
+		enforcer.openTrade(mins);
+		TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.GREEN, "⚖ Trato libre habilitado por " + mins + " min para entregas.", ChatFormatting.WHITE);
+	}
+
+	private void cmdModToggle(CommandSourceStack src, String arg) {
+		if (!isFounderOrConsole(src)) return;
+		if ("off".equalsIgnoreCase(arg) || "pausa".equalsIgnoreCase(arg)) cfg.enforcementEnabled = false;
+		else if ("on".equalsIgnoreCase(arg) || "activo".equalsIgnoreCase(arg)) cfg.enforcementEnabled = true;
+		cfg.save();
+		TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.AQUA,
+			"Vigilancia Fabric " + (cfg.enforcementEnabled ? "ACTIVADA" : "PAUSADA") + ".", ChatFormatting.WHITE);
+	}
+
+	private void cmdAnuncios(CommandSourceStack src, String arg) {
+		if (!isFounderOrConsole(src)) return;
+		if ("off".equalsIgnoreCase(arg)) cfg.announcementsEnabled = false;
+		else if ("on".equalsIgnoreCase(arg)) cfg.announcementsEnabled = true;
+		else cfg.announcementsEnabled = !cfg.announcementsEnabled;
+		cfg.save();
+		TextUtil.broadcastBadge(src.getServer(), "WebSync", ChatFormatting.AQUA,
+			"Anuncios Web → Minecraft " + (cfg.announcementsEnabled ? "ACTIVADOS" : "SILENCIADOS") + ".", ChatFormatting.WHITE);
+	}
+
+	private void cmdPermiso(CommandSourceStack src, String raw) {
+		String[] toks = raw.trim().split("\\s+");
+		if (toks.length == 0 || toks[0].isBlank() || toks[0].equalsIgnoreCase("lista")) {
+			String filter = toks.length > 1 ? toks[1] : null;
+			List<CustomsEnforcer.Permit> list = enforcer.listPermits(filter);
+			if (list.isEmpty()) {
+				reply(src, "Permisos", ChatFormatting.GRAY, "Sin permisos activos" + (filter != null ? " para " + filter : "") + ".");
+			} else {
+				for (CustomsEnforcer.Permit p : list) {
+					reply(src, "Permiso", ChatFormatting.AQUA, p.target() + " -> " + p.scope() + " (por " + p.granter() + ")");
+				}
+			}
+			return;
+		}
+		if (!isFounderOrConsole(src)) return;
+		String granter = src.getPlayer() != null ? src.getPlayer().getGameProfile().name() : "Consola";
+		String sub = toks[0].toLowerCase();
+		if (sub.equals("quitar") && toks.length >= 2) {
+			boolean ok = enforcer.revokePermit(toks[1], toks.length >= 3 ? toks[2] : "");
+			reply(src, "Permiso", ChatFormatting.YELLOW, ok ? "Permiso/prohibición retirado para " + toks[1] : "No tenía permisos activos.");
+			return;
+		}
+		if (sub.equals("prohibir") && toks.length >= 2) {
+			String target = toks[1];
+			String scope = toks.length >= 3 ? toks[2] : "all";
+			int mins = toks.length >= 4 ? parseMinutes(toks[3], 60, 0, 10080) : 60;
+			enforcer.addProhibition(granter, target, scope, mins, "");
+			TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.RED, "Prohibición expresa a " + target + " (" + scope + ", " + mins + "m).", ChatFormatting.WHITE);
+			return;
+		}
+		String target = toks[0];
+		String scope = toks.length >= 2 ? toks[1] : "all";
+		int mins = toks.length >= 3 ? parseMinutes(toks[2], 30, 0, 10080) : 30;
+		enforcer.grantPermit(granter, target, scope, mins, "");
+		TextUtil.broadcastBadge(src.getServer(), "Aduana", ChatFormatting.GREEN, "Permiso otorgado a " + target + " (" + scope + ", " + (mins == 0 ? "permanente" : mins + "m") + ").", ChatFormatting.WHITE);
+	}
+
+	private void cmdPagar(CommandSourceStack src, String raw) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String[] p = raw.trim().split("\\s+");
+		if (p.length < 2) {
+			reply(src, "Banco", ChatFormatting.YELLOW, "Uso: /pagar <jugador/nación> <monto> [DR|CU]");
+			return;
+		}
+		double amt;
+		try { amt = Double.parseDouble(p[1].replace(',', '.')); } catch (NumberFormatException e) {
+			reply(src, "Banco", ChatFormatting.RED, "Monto inválido: " + p[1]);
+			return;
+		}
+		String res = supa.payCurrency(sp, p[0], amt, p.length >= 3 ? p[2] : "");
+		if (res.startsWith("OK:")) {
+			TextUtil.broadcastBadge(src.getServer(), "Banco", ChatFormatting.GOLD, sp.getGameProfile().name() + " pagó " + res.substring(3), ChatFormatting.WHITE);
+		} else {
+			reply(src, "Banco", ChatFormatting.RED, res);
+		}
+	}
+
+	private void cmdCronica(CommandSourceStack src, String raw) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String[] p = raw.split("\\s*\\|\\s*", 2);
+		if (p.length < 2 || p[0].isBlank() || p[1].isBlank()) {
+			reply(src, "Crónica", ChatFormatting.YELLOW, "Uso: /cronica Título | Texto de la crónica...");
+			return;
+		}
+		boolean ok = supa.publishChronicle(sp, p[0].trim(), p[1].trim());
+		if (ok) {
+			TextUtil.broadcastBadge(src.getServer(), "Archivo", ChatFormatting.LIGHT_PURPLE, sp.getGameProfile().name() + " publicó crónica: \"" + p[0].trim() + "\"", ChatFormatting.WHITE);
+		} else {
+			reply(src, "Crónica", ChatFormatting.RED, "No se pudo guardar la crónica en Supabase.");
+		}
+	}
+
+	private void cmdPortal(CommandSourceStack src, String raw) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String clean = raw.replaceFirst("(?i)^guardar\\s+", "").trim();
+		if (clean.isBlank()) {
+			reply(src, "Cartógrafo", ChatFormatting.YELLOW, "Uso: /portal guardar <Nombre>");
+			return;
+		}
+		boolean ok = supa.saveGeoPoint(sp, true, clean, "");
+		reply(src, "Cartógrafo", ok ? ChatFormatting.DARK_AQUA : ChatFormatting.RED,
+			ok ? "Portal \"" + clean + "\" guardado en la web con conversión Overworld↔Nether." : "Error guardando portal.");
+	}
+
+	private void cmdEstacion(CommandSourceStack src, String raw) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String clean = raw.replaceFirst("(?i)^guardar\\s+", "").trim();
+		String[] p = clean.split("\\s*\\|\\s*", 2);
+		if (p[0].isBlank()) {
+			reply(src, "Cartógrafo", ChatFormatting.YELLOW, "Uso: /estacion guardar <Nombre> | [Línea]");
+			return;
+		}
+		boolean ok = supa.saveGeoPoint(sp, false, p[0].trim(), p.length > 1 ? p[1].trim() : "");
+		reply(src, "Cartógrafo", ok ? ChatFormatting.DARK_AQUA : ChatFormatting.RED,
+			ok ? "Estación \"" + p[0].trim() + "\" registrada en el mapa web." : "Error guardando estación.");
+	}
+
+	private void cmdGps(CommandSourceStack src, String destino) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null || destino.isBlank()) {
+			reply(src, "GPS", ChatFormatting.YELLOW, "Uso: /gps <nombre de portal, estación u obra>");
+			return;
+		}
+		reply(src, "Cartógrafo", ChatFormatting.DARK_AQUA, supa.gpsLookup(sp, destino));
+	}
+
+	private void cmdFiesta(CommandSourceStack src) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) {
+			reply(src, "Festividades", ChatFormatting.GOLD, String.valueOf(HolidayCalendar.liveSummary()));
+			return;
+		}
+		HolidayCalendar.handleFiestaCommand(sp, supa);
+	}
+
+	private void cmdOffering(CommandSourceStack src, String kind) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return;
+		String key = sp.getGameProfile().name().toLowerCase() + "|" + kind;
+		Long last = offeringCooldowns.get(key);
+		long now = System.currentTimeMillis();
+		if (last != null && (now - last) < OFFERING_COOLDOWN_MS) {
+			long mins = Math.max(1, (OFFERING_COOLDOWN_MS - (now - last)) / 60_000L);
+			reply(src, "Convicción", ChatFormatting.GRAY, "Espera ~" + mins + " min antes de otra entrega ceremonial.");
+			return;
+		}
+
+		ItemStack held = sp.getMainHandItem();
+		String itemId = held.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(held.getItem()).getPath();
+		boolean match = "fe".equals(kind) ? SACRED_ITEM_RE.matcher(itemId).find() : STUDY_ITEM_RE.matcher(itemId).find();
+		if (!match) {
+			reply(src, "fe".equals(kind) ? "Ofrenda" : "Estudio", ChatFormatting.YELLOW,
+				"fe".equals(kind)
+					? "Sostén 1 vela, flor, amatista, lapislázuli, cuarzo, oro, esmeralda, diamante o farol."
+					: "Sostén 1 libro, pluma, papel, brújula, mapa, catalejo, reloj o tinta.");
+			return;
+		}
+
+		JsonObject row = supa.fetchWorld(false);
+		JsonObject state = row != null && row.has("state") ? row.getAsJsonObject("state") : new JsonObject();
+		String pid = supa.resolvePlayerPid(sp.getGameProfile().name(), state);
+		if (pid == null) {
+			reply(src, "Convicción", ChatFormatting.YELLOW, "Regístrate primero en la web (Soy / Invitados).");
+			return;
+		}
+
+		held.shrink(1);
+		offeringCooldowns.put(key, now);
+		sp.level().sendParticles("fe".equals(kind) ? ParticleTypes.ENCHANT : ParticleTypes.END_ROD,
+			sp.getX(), sp.getY() + 1.2, sp.getZ(), 18, 0.5, 0.6, 0.5, 0.06);
+
+		boolean ok = supa.mutateWorld(draft -> {
+			JsonObject dev = draft.has("devotion") && draft.get("devotion").isJsonObject() ? draft.getAsJsonObject("devotion") : new JsonObject();
+			JsonObject node = dev.has(pid) && dev.get(pid).isJsonObject() ? dev.getAsJsonObject(pid) : new JsonObject();
+			String field = "fe".equals(kind) ? "offerings" : "studies";
+			int prev = node.has(field) ? node.get(field).getAsInt() : 0;
+			node.addProperty(field, prev + 1);
+			dev.add(pid, node);
+			draft.add("devotion", dev);
+			return draft;
+		}, sp.getGameProfile().name() + " (!" + ("fe".equals(kind) ? "ofrenda" : "estudio") + ")");
+
+		if ("fe".equals(kind)) {
+			TextUtil.broadcastBadge(src.getServer(), "Altar", ChatFormatting.LIGHT_PURPLE,
+				sp.getGameProfile().name() + " depositó una ofrenda (" + itemId + ")" + (ok ? " · registrado en web." : "."), ChatFormatting.WHITE);
+		} else {
+			TextUtil.broadcastBadge(src.getServer(), "Academia", ChatFormatting.AQUA,
+				sp.getGameProfile().name() + " registró un aporte de estudio (" + itemId + ")" + (ok ? " · registrado en web." : "."), ChatFormatting.WHITE);
+		}
+	}
+
+	private void cmdEvento(CommandSourceStack src, String raw) {
+		String[] p = raw.trim().isBlank() ? new String[0] : raw.trim().split("\\s+");
+		if (p.length == 0) {
+			reply(src, "Eventos", ChatFormatting.GOLD, events.statusText());
+			return;
+		}
+		String sub = p[0].toLowerCase();
+		if (sub.equals("lista")) {
+			String list = String.join(", ", EventEngine.CATALOG.stream().map(e -> e.id() + " (Era " + e.minEra() + ")").toList());
+			reply(src, "Eventos", ChatFormatting.AQUA, list);
+			return;
+		}
+		if (!isFounderOrConsole(src)) return;
+		if (sub.equals("on") || sub.equals("off")) {
+			cfg.eventsEnabled = sub.equals("on");
+			cfg.save();
+			TextUtil.broadcastBadge(src.getServer(), "Eventos", ChatFormatting.GOLD, "Eventos espontáneos: " + (cfg.eventsEnabled ? "ACTIVOS" : "PAUSADOS"), ChatFormatting.WHITE);
+			return;
+		}
+		if (sub.equals("detener") || sub.equals("stop") || sub.equals("fin")) {
+			boolean stopped = events.stopActiveEvent(true);
+			reply(src, "Eventos", ChatFormatting.YELLOW, stopped ? "Evento detenido y entidades limpiadas." : "No había evento activo.");
+			return;
+		}
+		String targetId = sub.equals("lanzar") && p.length >= 2 ? p[1] : sub;
+		reply(src, "Eventos", ChatFormatting.GOLD, events.startEventById(targetId));
+	}
+
+	private void cmdNovedades(CommandSourceStack src, String arg) {
+		if ("show".equalsIgnoreCase(arg) || "mostrar".equalsIgnoreCase(arg)) {
+			if (!isFounderOrConsole(src)) return;
+			slides.startSlides(SlidePresenter.PATCH_NOTES_V3);
+			reply(src, "Novedades", ChatFormatting.GOLD, "Iniciando presentación v3.0 (6 pantallas) en el servidor.");
+			return;
+		}
+		reply(src, "Novedades", ChatFormatting.GOLD, "Miscolandia v3.0 (Fabric 26.4 Oficial): Aduana nativa, 10 Eventos con BossBar, Supabase directo y mundo 100% vanilla-safe.");
+		reply(src, "Presentar", ChatFormatting.AQUA, "Fundadores: usa /novedades show o !novedades show para lanzarlo en pantalla.");
+	}
+
+	private void cmdCertificado(CommandSourceStack src, String args) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp != null) ScribeService.issueCertificate(sp, cfg, args);
+	}
+
+	private void cmdPapel(CommandSourceStack src, String args) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp != null) ScribeService.issueStampedPaper(sp, cfg, args);
+	}
+
+	private void cmdColores(CommandSourceStack src) {
+		reply(src, "Colores", ChatFormatting.GOLD, "&0-&9 &a-&f &lNegrita &oCursiva &nSubrayado &#RRGGBB (Hex) · || separa páginas.");
+	}
+
+	private void cmdAyuda(CommandSourceStack src) {
+		reply(src, "Miscolandia Fabric", ChatFormatting.AQUA, "Comandos nativos (/ o !): ranking, hitos, obras, duelo, trato, permiso, mod, anuncios, pagar, cronica, portal, estacion, gps, ofrenda, estudio, fiesta, evento, novedades, certificado, papel.");
+		reply(src, "NPCs IA (si bot activo)", ChatFormatting.GOLD, "Habla directo en chat: Juez, Fiscal, Arquitecto, Banquero, Archivista, Cartógrafo, Consejero/Filósofo/Guía/Sacerdote, Pregonero.");
+	}
+
+	private boolean isFounderOrConsole(CommandSourceStack src) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp == null) return true;
+		if (cfg.isFounder(sp.getGameProfile().name())) return true;
+		reply(src, "Permiso", ChatFormatting.RED, "Solo los fundadores (MythStorm / Scadrial0523) o consola pueden usar esto.");
+		return false;
+	}
+
+	private static int parseMinutes(String raw, int def, int min, int max) {
+		try {
+			int n = Integer.parseInt(raw.replaceAll("[^0-9]", ""));
+			return Math.max(min, Math.min(max, n));
+		} catch (Exception e) {
+			return def;
+		}
+	}
+
+	private static void reply(CommandSourceStack src, String badge, ChatFormatting color, String text) {
+		ServerPlayer sp = src.getPlayer();
+		if (sp != null) {
+			TextUtil.sendBadge(sp, badge, color, text, ChatFormatting.WHITE);
+		} else {
+			src.sendSuccess(() -> net.minecraft.network.chat.Component.literal("[" + badge + "] " + text), false);
+		}
+	}
+}

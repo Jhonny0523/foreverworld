@@ -195,11 +195,11 @@ async function handleJoin(player, ctx) {
   const { cfg, bridge, rcon, enforcer, memory, deity, webSync } = ctx;
   try {
     memory?.recordEvent('event', `${player} se conectó al servidor`);
-    webSync?.scheduleLiveSync?.(1500);
+    if (!cfg.fabricModActive) webSync?.scheduleLiveSync?.(1500);
     await new Promise(r => setTimeout(r, 1800));
     const { state } = await bridge.fetchWorld(true);
     const b = bridge.getBriefing(state);
-    if (deity) {
+    if (deity && !cfg.fabricModActive) {
       await deity.deliverPendingHolidayRewards(player, state).catch(e => console.warn('[Join holiday]', e.message));
     }
     if (cfg.social?.joinAi !== false) {
@@ -1207,6 +1207,15 @@ async function handleRankingCommand({ player, bridge, rcon }) {
   ]);
 }
 
+const FABRIC_MOD_COMMANDS = new Set([
+  'miscolandia', 'ranking', 'estadisticas', 'stats', 'marcador', 'top',
+  'hitos', 'obras', 'yo', 'expediente', 'duelo', 'pvp', 'trato',
+  'mod', 'anuncios', 'permiso', 'permisos', 'pagar', 'cronica', 'crónica',
+  'portal', 'estacion', 'estación', 'gps', 'fiesta', 'festividad',
+  'ofrenda', 'estudio', 'evento', 'eventos', 'novedades', 'patchnotes',
+  'certificado', 'papel', 'colores'
+]);
+
 async function handleChatCommand(player, message, ctx) {
   const { cfg, bridge, rcon, enforcer } = ctx;
   const prefix = cfg.prefix || '!';
@@ -1216,6 +1225,8 @@ async function handleChatCommand(player, message, ctx) {
   const space = body.indexOf(' ');
   const cmd = (space < 0 ? body : body.slice(0, space)).toLowerCase();
   const arg = space < 0 ? '' : body.slice(space + 1).trim();
+
+  if (cfg.fabricModActive && FABRIC_MOD_COMMANDS.has(cmd)) return;
 
   if (cmd === 'admin' || cmd === 'capricho' || cmd === 'genio') {
     await sendLine(rcon, player, 'Admin', 'red', [
@@ -2888,7 +2899,7 @@ async function handleNormalChat(player, message, ctx) {
   if (!clean) return;
   memory?.recordPlayerChat(player, clean);
 
-  if (await maybeHandleChatTruce(player, clean, ctx)) return;
+  if (!cfg.fabricModActive && await maybeHandleChatTruce(player, clean, ctx)) return;
   if (await maybeHandleDeity(player, clean, ctx)) return;
   if (await maybeHandleDirectNpc(player, clean, ctx)) return;
   if (await maybeHandleDirectPregonero(player, clean, ctx)) return;
@@ -2976,14 +2987,14 @@ async function processLogLine(rawLine, ctx) {
 
   const joinMatch = line.match(/^(?:System chat:\s+)?([A-Za-z0-9_]{1,16})\s+joined the game\s*$/);
   if (joinMatch) {
-    ctx.enforcer.onJoin(joinMatch[1]);
+    if (!ctx.cfg.fabricModActive) ctx.enforcer.onJoin(joinMatch[1]);
     handleJoin(joinMatch[1], ctx);
     return;
   }
 
   const leaveMatch = line.match(/^(?:System chat:\s+)?([A-Za-z0-9_]{1,16})\s+left the game\s*$/);
   if (leaveMatch) {
-    ctx.enforcer.onLeave(leaveMatch[1]);
+    if (!ctx.cfg.fabricModActive) ctx.enforcer.onLeave(leaveMatch[1]);
     handleLeave(leaveMatch[1], ctx);
     return;
   }
@@ -3884,13 +3895,18 @@ async function main() {
     console.warn('Aviso inicial Supabase (se reintentará en consultas):', err.message);
   }
 
-  await enforcer.start().catch(err => console.warn('[Enforcer init]', err.message));
-  ctx.deity.startGuardian(enforcer);
-  const events = new WorldEvents({ cfg, bridge, rcon, enforcer, memory, statePath: path.join(SERVER_DIR, 'bot-events.json') });
-  ctx.events = events;
-  webSync.events = events;
-  events.start();
-  await webSync.start().catch(err => console.warn('[WebSync init]', err.message));
+  const fabricModActive = Boolean(cfg.fabricModActive);
+  if (fabricModActive) {
+    console.log('[Coexistencia] fabricModActive=true: Aduana, Eventos, WebSync y comandos ! corren nativos en Fabric 26.4; Node atiende solo NPCs IA, Deidad y !admin.');
+  } else {
+    await enforcer.start().catch(err => console.warn('[Enforcer init]', err.message));
+    ctx.deity.startGuardian(enforcer);
+    const events = new WorldEvents({ cfg, bridge, rcon, enforcer, memory, statePath: path.join(SERVER_DIR, 'bot-events.json') });
+    ctx.events = events;
+    webSync.events = events;
+    events.start();
+    await webSync.start().catch(err => console.warn('[WebSync init]', err.message));
+  }
   startLogWatcher(cfg, ctx);
 
   if (process.stdin && process.stdin.isTTY) {

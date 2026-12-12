@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "miscolandia",
+  "version": "${version}",
+  "name": "Miscolandia Core",
+  "description": "Server-side Fabric Mega-Mod for Miscolandia Forever World: Supabase sync, Aduana enforcer, dynamic events, holiday calendar, and vanilla-safe utilities.",
+  "authors": [
+    "Miscolandia"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.miscolandia.MiscolandiaMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

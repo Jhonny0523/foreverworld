@@ -1,4 +1,4 @@
-# Local Minecraft Vanilla server, world save, RCON secrets & backups
+# Local Minecraft server, world save, RCON secrets, runtime jars & backups
 local-server/*
 !local-server/bot/
 !local-server/bot/*.mjs
@@ -6,3 +6,10 @@ local-server/*
 !local-server/update-snapshot.mjs
 !local-server/snapshot-version.json
 !local-server/server-icon.png
+
+# Fabric Mod build artifacts & local Gradle cache
+miscolandia-mod/.gradle/
+miscolandia-mod/build/
+miscolandia-mod/run/
+miscolandia-mod/*.iml
+.idea/
